@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Use the shared Crabbox skill for maintainer proof instead of a vendored workflow copy; document installation and preserve repository approval rules.
+
 - Move CI and release verification to Xcode 27 while retaining macOS 14 support; add a read-only release rehearsal for Apple Silicon and Intel builds.
 
 - Preserve native TOML literal strings, inline-commented scalars, whitespace, and escaped control characters when saving crawler settings. Thanks @SebTardif.

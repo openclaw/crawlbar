@@ -94,3 +94,7 @@ Keep proof and docs to paths, counts, status, capabilities, and redacted command
 output. Do not include raw messages, contacts, phone numbers, message bodies,
 mail bodies, GPS coordinates, tokens, private endpoints, or account-specific
 content unless a maintainer explicitly asks for it and the task requires it.
+
+## Shared Maintainer Skills
+
+Before Crabbox work, read [shared skill installation](.agents/skills/AGENTS.md).
