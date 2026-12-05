@@ -58,6 +58,13 @@ class PackageArchitecturesTest(unittest.TestCase):
                 '  */Helpers/*) echo "$TEST_HELPER_ARCH" ;;\n'
                 '  *) echo "$TEST_APP_ARCH" ;;\nesac\n'
             )
+            (tools / "otool").write_text(
+                '#!/bin/sh\ncase "$4" in\n'
+                '  */Helpers/*) minimum="${TEST_HELPER_MINIMUM-14.0}" ;;\n'
+                '  *) minimum="${TEST_APP_MINIMUM-14.0}" ;;\nesac\n'
+                'if [ "$2" = x86_64 ]; then minimum="${TEST_INTEL_MINIMUM-$minimum}"; fi\n'
+                'printf "      cmd LC_BUILD_VERSION\\n    minos %s\\n" "$minimum"\n'
+            )
             for tool in tools.iterdir():
                 tool.chmod(0o755)
             for selected, expected in (("arm64", "arm64"), ("x86_64", "x86_64"), ("universal", "arm64 x86_64")):
@@ -75,6 +82,18 @@ class PackageArchitecturesTest(unittest.TestCase):
                             text=True,
                         )
                         self.assertEqual(result.returncode == 0, succeeds, result.stderr)
+            for minimum_variable in ("TEST_APP_MINIMUM", "TEST_HELPER_MINIMUM", "TEST_INTEL_MINIMUM"):
+                for minimum in ("15.0", "", "14.0\n    minos 15.0"):
+                    with self.subTest(variable=minimum_variable, minimum=minimum):
+                        result = subprocess.run(
+                            ["/bin/bash", str(ROOT / "Scripts/verify_release.sh"), str(app)],
+                            env={**os.environ, "PATH": f"{tools}:{os.environ['PATH']}",
+                                 "TEST_APP_ARCH": "arm64 x86_64", "TEST_HELPER_ARCH": "arm64 x86_64",
+                                 minimum_variable: minimum},
+                            capture_output=True,
+                            text=True,
+                        )
+                        self.assertNotEqual(result.returncode, 0, result.stdout)
 
 
 if __name__ == "__main__":

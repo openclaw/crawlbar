@@ -122,6 +122,13 @@ for executable in "$app_path/Contents/MacOS/CrawlBar" "$helper"; do
     echo "unexpected architectures for $executable: $architectures (expected $expected_architectures)" >&2
     exit 1
   fi
+  for slice in $architectures; do
+    minimum="$(otool -arch "$slice" -l "$executable" | awk '$1 == "minos" { print $2 }')"
+    if [ "$minimum" != "14.0" ]; then
+      echo "unexpected macOS minimum for $executable ($slice): $minimum (expected 14.0)" >&2
+      exit 1
+    fi
+  done
 done
 
 if [ "$require_notarized" = "1" ]; then

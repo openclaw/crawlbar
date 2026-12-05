@@ -2,12 +2,15 @@
 
 ## Unreleased
 
-- Use the shared Crabbox skill for maintainer proof instead of a vendored workflow copy; document installation and preserve repository approval rules.
+## 0.6.1 - 2026-12-05
 
-- Move CI and release verification to Xcode 27 while retaining macOS 14 support; add a read-only release rehearsal for Apple Silicon and Intel builds.
+**Highlights:** Preserve native crawler settings faithfully and keep action-log history bounded, with macOS 14 compatibility verified for every release architecture.
 
 - Preserve native TOML literal strings, inline-commented scalars, whitespace, and escaped control characters when saving crawler settings. Thanks @SebTardif.
 - Keep the newest 200 action logs when saving or listing history, preserving non-log files, directories, and symlinks. Thanks @SebTardif.
+- Move CI and release verification to Xcode 27 while retaining macOS 14 support; add a read-only release rehearsal for Apple Silicon and Intel builds.
+- Verify the macOS 14 deployment target in every app and CLI architecture before publishing signed release archives.
+- Use the shared Crabbox skill for maintainer proof instead of a vendored workflow copy; document installation and preserve repository approval rules.
 
 ## 0.6.0 - 2026-09-22
 

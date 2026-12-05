@@ -56,7 +56,7 @@ runner keychain and is removed at job completion. After publication, dispatch
 
 Maintainers can also build smaller architecture-specific artifacts with `Scripts/package_release.sh --arch arm64` and `Scripts/package_release.sh --arch x86_64`. The universal archive keeps its `CrawlBar-vVERSION-macos.zip` name; thin archives add `-arm64` or `-x86_64` before `.zip`. Each archive has a matching `.sha256` file. Every variant includes the app, CLI helper, and resources and receives its own signing and notarization checks.
 
-`Scripts/verify_release.sh` checks the completed release artifact. Pass the matching `--arch arm64` or `--arch x86_64` for a thin archive; verification requires exactly that architecture in both executables. Its default still requires the universal pair. Publishing tags or release artifacts is a separate maintainer action and is not part of local packaging.
+`Scripts/verify_release.sh` checks the completed release artifact, including the macOS 14 deployment target in every app and CLI slice before publication. Pass the matching `--arch arm64` or `--arch x86_64` for a thin archive; verification requires exactly that architecture in both executables. Its default still requires the universal pair. Publishing tags or release artifacts is a separate maintainer action and is not part of local packaging.
 
 ## Homebrew formula
 
