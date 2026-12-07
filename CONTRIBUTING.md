@@ -6,6 +6,11 @@ written_by: ai
 
 Keep changes small and prove the touched surface.
 
+## Pull Requests
+
+**MUST:** Keep **Allow edits from maintainers** enabled for this PR so maintainers
+can help update the branch when needed.
+
 ## Checks
 
 ```sh
