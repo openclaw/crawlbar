@@ -53,4 +53,43 @@ extension CrawlStatusMapper {
         }
         return self.firstValue("databases", in: object) != nil && self.firstValue("counts", in: object) != nil
     }
+
+    func isNotifdexStatus(_ object: [String: Any], manifest: CrawlAppManifest) -> Bool {
+        guard manifest.id.rawValue == "notifdex" || manifest.binary.name == "notifdex" else {
+            return false
+        }
+        return object["observationCount"] != nil || object["lastCapturedAt"] != nil
+    }
+
+    func notifdexStatus(
+        _ object: [String: Any],
+        result: CrawlCommandResult,
+        staleAfterSeconds: Int?)
+        -> CrawlAppStatus
+    {
+        let specs = [
+            self.count("observations", "Observations", ["observationCount", "observation_count"]),
+            self.count("people", "People", ["peopleCount", "people_count"]),
+            self.count("workspaces", "Workspaces", ["workspaceCount", "workspace_count"]),
+            self.count("open_follow_ups", "Open Follow-Ups", ["openFollowUpCount", "open_follow_up_count"]),
+        ]
+        let counts = specs.compactMap { self.value($0, in: object) }
+        let lastCapturedAt = self.dateValue(["lastCapturedAt", "last_captured_at"], in: object)
+        let freshness = self.freshness(in: object, lastSyncAt: lastCapturedAt, staleAfterSeconds: staleAfterSeconds)
+        return CrawlAppStatus(
+            appID: result.appID,
+            state: self.statusState(
+                in: object,
+                lastSyncAt: lastCapturedAt,
+                freshness: freshness,
+                fallback: .current,
+                staleAfterSeconds: staleAfterSeconds),
+            summary: self.stringValue(["summary", "message"], in: object)
+                ?? self.summary(from: counts, fallback: "Status received"),
+            lastSyncAt: lastCapturedAt,
+            counts: counts,
+            freshness: freshness,
+            warnings: self.stringValues(["warnings"], in: object),
+            errors: self.stringValues(["errors"], in: object))
+    }
 }
