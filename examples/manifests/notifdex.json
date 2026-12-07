@@ -1,0 +1,38 @@
+{
+  "binary": {
+    "name": "notifdex"
+  },
+  "branding": {
+    "accent_color": "#2F81F7",
+    "symbol_name": "bell.badge"
+  },
+  "capabilities": [
+    "status"
+  ],
+  "commands": {
+    "metadata": [
+      "metadata",
+      "--json"
+    ],
+    "status": [
+      "status",
+      "--json"
+    ]
+  },
+  "description": "Local-first macOS + iOS notification archive, People notebook, and Today follow-ups (strictly read-only SQLite WAL; no Full Disk Access).",
+  "display_name": "Notifdex",
+  "id": "notifdex",
+  "paths": {
+    "default_config": "~/Library/Application Support/Notifdex/agent-access.json",
+    "default_database": "~/Library/Application Support/Notifdex/capture.db"
+  },
+  "privacy": {
+    "contains_private_messages": true,
+    "exports_secrets": false,
+    "local_only_scopes": [
+      "hidden_alerts",
+      "hide_rules"
+    ]
+  },
+  "schema_version": 1
+}
