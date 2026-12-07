@@ -25,6 +25,7 @@ enum CrawlBarSelfTest {
         try Self.testNativeTomlWhitespaceAndDeleteRoundTrip()
         try Self.testStatusSecretsLoadFromNativeConfig()
         try Self.testStatusMapperNormalizesCounts()
+        try Self.testStatusMapperNormalizesNotifdexSnapshot()
         try Self.testStatusMapperGoogleAccountStates()
         try Self.testStatusMapperWhatsAppStoreStates()
         try Self.testStatusMapperCrawlKitArchives()

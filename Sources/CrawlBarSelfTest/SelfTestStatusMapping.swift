@@ -55,4 +55,43 @@ extension CrawlBarSelfTest {
         try Self.expect(telecrawlStatus.state == .stale, "telecrawl import freshness drives stale state")
         try Self.expect(telecrawlStatus.databases.first?.label == "Telegram archive", "telecrawl database inventory maps")
     }
+
+    static func testStatusMapperNormalizesNotifdexSnapshot() throws {
+        let manifestData = try Data(contentsOf: URL(fileURLWithPath: "examples/manifests/notifdex.json"))
+        let manifest = try CrawlCoding.makeJSONDecoder().decode(CrawlAppManifest.self, from: manifestData)
+        let staleEpoch = Date().timeIntervalSince1970 - 3_600
+        let notifdexOutput = """
+        {
+          "agentAccessEnabled": true,
+          "contractVersion": 1,
+          "lastCapturedAt": \(staleEpoch),
+          "observationCount": 42,
+          "openFollowUpCount": 1,
+          "peopleCount": 3,
+          "schemaVersion": 14,
+          "syncPaired": true,
+          "workspaceCount": 2
+        }
+        """
+        let result = CrawlCommandResult(
+            appID: CrawlAppID(rawValue: "notifdex"),
+            action: "status",
+            exitCode: 0,
+            stdout: notifdexOutput,
+            stderr: "",
+            startedAt: Date(),
+            finishedAt: Date())
+        let status = CrawlStatusMapper().status(
+            from: result,
+            manifest: manifest,
+            staleAfterSeconds: 900)
+        try Self.expect(status.counts.contains(CrawlCount(id: "observations", label: "Observations", value: 42)), "notifdex observationCount maps")
+        try Self.expect(status.counts.contains(CrawlCount(id: "people", label: "People", value: 3)), "notifdex peopleCount maps")
+        try Self.expect(status.counts.contains(CrawlCount(id: "workspaces", label: "Workspaces", value: 2)), "notifdex workspaceCount maps")
+        try Self.expect(status.counts.contains(CrawlCount(id: "open_follow_ups", label: "Open Follow-Ups", value: 1)), "notifdex openFollowUpCount maps")
+        try Self.expect(status.lastSyncAt != nil, "notifdex lastCapturedAt maps to lastSyncAt")
+        try Self.expect(status.freshness?.status == .stale, "notifdex old capture maps to stale freshness")
+        try Self.expect(status.state == .stale, "notifdex stale capture drives stale state")
+        try Self.expect(status.summary == "42 observations, 3 people", "notifdex summary reflects mapped counts")
+    }
 }
