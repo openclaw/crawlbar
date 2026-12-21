@@ -4,6 +4,7 @@
   },
   "branding": {
     "accent_color": "#2F81F7",
+    "bundle_identifier": "com.notifdex.mac",
     "symbol_name": "bell.badge"
   },
   "capabilities": [
