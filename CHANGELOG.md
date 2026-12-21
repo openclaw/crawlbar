@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Development: use the small AWS Crabbox class and automatic root disk sizing for routine checks.
+
 - Preserve spaces in Settings and CLI string values, keep native TOML line endings intact, and reject invalid numeric edits or incomplete assignments.
 - Verify the selected native destination before refresh and again before automatic publication. A changed destination requires a fresh sync.
 - Keep Gitcrawl queries on the configured repository when TOML contains CRLF line endings, inline comments, or multiline examples.
