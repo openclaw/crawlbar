@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- CI: wait seven days before Dependabot proposes routine GitHub Actions updates.
+
 ## 0.7.0 - 2026-12-21
 
 **Highlights:** See Notifdex archive counts and capture freshness, keep spaces in crawler settings, and prevent automatic publishing to a changed destination.
