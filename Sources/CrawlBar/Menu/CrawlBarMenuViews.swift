@@ -56,7 +56,7 @@ struct CrawlBarMenuHeaderView: View {
             return "Refreshing crawler status"
         }
         let current = self.installations.filter {
-            self.effectiveState(for: $0, status: self.statuses[$0.id]) == .current
+            $0.menuState(self.statuses[$0.id]) == .current
         }.count
         if self.installations.isEmpty, self.suggestedCount > 0 {
             return "\(self.suggestedCount) suggested · \(CrawlBarFrequencyLabel.text(for: self.refreshFrequency))"
@@ -66,16 +66,14 @@ struct CrawlBarMenuHeaderView: View {
         }
         return "\(current) current · \(CrawlBarFrequencyLabel.text(for: self.refreshFrequency))"
     }
+}
 
-    private func effectiveState(for installation: CrawlAppInstallation, status: CrawlAppStatus?) -> CrawlAppState {
-        if installation.manifest.availability == .comingSoon { return .disabled }
-        if !installation.enabled { return .disabled }
-        if installation.binaryPath == nil { return .needsConfig }
-        let state = status?.state ?? .unknown
-        if status?.isRecoverableGraincrawlSourceFailure == true {
-            return .stale
-        }
-        return state
+private extension CrawlAppInstallation {
+    func menuState(_ status: CrawlAppStatus?) -> CrawlAppState {
+        guard self.enabled, self.manifest.availability == .available else { return .disabled }
+        guard self.binaryPath != nil else { return .needsConfig }
+        if status?.isRecoverableGraincrawlSourceFailure == true { return .stale }
+        return status?.state ?? .unknown
     }
 }
 
@@ -205,14 +203,7 @@ struct CrawlBarMenuCardView: View {
     }
 
     private var effectiveState: CrawlAppState {
-        if self.installation.manifest.availability == .comingSoon { return .disabled }
-        if !self.installation.enabled { return .disabled }
-        if self.installation.binaryPath == nil { return .needsConfig }
-        let state = self.status?.state ?? .unknown
-        if self.status?.isRecoverableGraincrawlSourceFailure == true {
-            return .stale
-        }
-        return state
+        self.installation.menuState(self.status)
     }
 
     private var detailText: String {

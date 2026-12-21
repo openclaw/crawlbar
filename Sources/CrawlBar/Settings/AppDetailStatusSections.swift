@@ -58,7 +58,7 @@ extension CrawlBarAppDetailView {
             if let latestResult {
                 HStack(spacing: 8) {
                     CrawlBarStatusDot(state: latestResult.succeeded ? .current : .error)
-                    Text(Self.actionTitle(latestResult.action))
+                    Text(CrawlBarSettingsModel.actionTitle(latestResult.action))
                         .font(.callout.weight(.medium))
                     Text(latestResult.succeeded ? "finished" : "failed")
                         .font(.callout)
