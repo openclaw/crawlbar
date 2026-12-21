@@ -55,4 +55,43 @@ extension CrawlBarSelfTest {
         try Self.expect(telecrawlStatus.state == .stale, "telecrawl import freshness drives stale state")
         try Self.expect(telecrawlStatus.databases.first?.label == "Telegram archive", "telecrawl database inventory maps")
     }
+
+    static func testStatusMapperNormalizesNotifdexSnapshot() throws {
+        let example = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("examples/manifests/notifdex.json")
+        let manifest = try CrawlCoding.makeJSONDecoder().decode(CrawlAppManifest.self, from: Data(contentsOf: example))
+        let mapper = CrawlStatusMapper()
+        func snapshot(_ json: String, for app: CrawlAppManifest) -> CrawlAppStatus {
+            let result = CrawlCommandResult(
+                appID: app.id, action: "status", exitCode: 0, stdout: json, stderr: "",
+                startedAt: Date(), finishedAt: Date())
+            return mapper.status(from: result, manifest: app, staleAfterSeconds: 900)
+        }
+
+        let output = """
+        {"contractVersion":2,"lastCapturedAt":1700000000,"observationCount":42,
+         "openFollowUpCount":1,"peopleCount":3,"workspaceCount":2,"schemaVersion":14}
+        """
+        let status = snapshot(output, for: manifest)
+        try Self.expect(status.counts == [
+            CrawlCount(id: "observations", label: "Observations", value: 42),
+            CrawlCount(id: "people", label: "People", value: 3),
+            CrawlCount(id: "workspaces", label: "Workspaces", value: 2),
+            CrawlCount(id: "open_follow_ups", label: "Open Follow-Ups", value: 1),
+        ], "Notifdex snapshot counts retain their order")
+        try Self.expect(status.lastSyncAt == Date(timeIntervalSince1970: 1_700_000_000), "capture epoch is in seconds")
+        try Self.expect(status.freshness?.status == .stale && status.state == .stale, "old captures are stale")
+        try Self.expect(status.summary == "42 observations, 3 people", "summary uses the leading counters")
+
+        let empty = snapshot(#"{"observationCount":0}"#, for: manifest)
+        try Self.expect(empty.counts.first?.value == 0 && empty.freshness == nil, "an empty archive has no capture time")
+        var unrelated = manifest
+        unrelated.id = CrawlAppID(rawValue: "other")
+        unrelated.binary.name = "other"
+        let other = snapshot(output, for: unrelated)
+        try Self.expect(other.counts.isEmpty && other.lastSyncAt == nil, "only Notifdex uses the snapshot adapter")
+    }
 }

@@ -148,4 +148,24 @@ extension CrawlStatusMapper {
             sqliteObject: self.sqliteObjectStatus(in: object),
             sqliteBundle: self.sqliteBundleStatus(in: object))
     }
+
+    func notifdexStatus(_ object: [String: Any], result: CrawlCommandResult, staleAfterSeconds: Int?) -> CrawlAppStatus {
+        let counts = [
+            self.count("observations", "Observations", ["observationCount"]),
+            self.count("people", "People", ["peopleCount"]),
+            self.count("workspaces", "Workspaces", ["workspaceCount"]),
+            self.count("open_follow_ups", "Open Follow-Ups", ["openFollowUpCount"]),
+        ].compactMap { self.value($0, in: object) }
+        let captured = object["lastCapturedAt"].flatMap(self.date)
+        let freshness = self.freshness(in: object, lastSyncAt: captured, staleAfterSeconds: staleAfterSeconds)
+        return CrawlAppStatus(
+            appID: result.appID,
+            state: self.statusState(in: object, lastSyncAt: captured, freshness: freshness, fallback: .current, staleAfterSeconds: staleAfterSeconds),
+            summary: self.stringValue(["summary", "message"], in: object) ?? self.summary(from: counts, fallback: "Status received"),
+            lastSyncAt: captured,
+            counts: counts,
+            freshness: freshness,
+            warnings: self.stringValues(["warnings"], in: object),
+            errors: self.stringValues(["errors"], in: object))
+    }
 }

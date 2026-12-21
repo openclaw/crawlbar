@@ -38,6 +38,8 @@ CrawlBar ships manifests for GitHub, Slack, Discord, Telegram, iMessage, Apple P
 
 Additional crawlers can install a manifest at `~/.crawlbar/apps/*.json` without changing CrawlBar. The [control protocol](docs/control-protocol.md) documents the manifest schema, status normalization, command contract, remote execution, and privacy rules.
 
+For [Notifdex](examples/manifests/notifdex.json), install the `notifdex` CLI and copy the example manifest to `~/.crawlbar/apps/notifdex.json`. Run `crawlbar status --app notifdex --json` to see observation, people, workspace and open follow-up counts. CrawlBar uses the last capture time for freshness. The example exposes metadata and status only.
+
 ## Actions and remote crawlers
 
 Common crawler capabilities include status, refresh, doctor, search, and local archive actions. GitHub and Discord crawlers can also expose Cloudflare remote-archive status and compressed SQLite publish actions when their installed CLIs advertise those capabilities.
