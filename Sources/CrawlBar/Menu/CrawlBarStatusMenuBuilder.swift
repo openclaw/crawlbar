@@ -13,8 +13,6 @@ struct CrawlBarStatusMenuActionSelectors {
 
 @MainActor
 struct CrawlBarStatusMenuBuilder {
-    private let itemFactory = CrawlBarMenuItemFactory()
-
     func rebuildMenu(
         _ menu: NSMenu,
         model: CrawlBarMenuModel,
@@ -35,21 +33,33 @@ struct CrawlBarStatusMenuBuilder {
             refreshFrequency: model.refreshFrequency,
             suggestedCount: suggestedInstallations.count), enabled: false))
 
-        self.addMyCrawlers(
-            myInstallations,
-            statuses: model.statuses,
-            to: menu,
-            target: target,
-            selector: selectors.showSettingsForApp,
-            openSettings: openSettings)
+        func addCrawler(_ installation: CrawlAppInstallation, content: some View) {
+            let item = self.viewItem(for: content, enabled: true)
+            item.title = CrawlBarCrawlerTitle.text(for: installation.id, manifest: installation.manifest)
+            item.representedObject = installation.id
+            item.target = target
+            item.action = selectors.showSettingsForApp
+            menu.addItem(item)
+        }
 
-        self.addSuggestedCrawlers(
-            suggestedInstallations,
-            hasMyCrawlers: !myInstallations.isEmpty,
-            to: menu,
-            target: target,
-            selector: selectors.showSettingsForApp,
-            openSettings: openSettings)
+        for installation in myInstallations {
+            menu.addItem(self.viewItem(for: CrawlBarMenuSeparatorRowView(), enabled: false))
+            addCrawler(installation, content: CrawlBarMenuCardView(
+                installation: installation,
+                status: model.statuses[installation.id],
+                onOpen: { openSettings(installation.id) }))
+        }
+        if !suggestedInstallations.isEmpty {
+            if !myInstallations.isEmpty {
+                menu.addItem(self.viewItem(for: CrawlBarMenuSeparatorRowView(), enabled: false))
+            }
+            menu.addItem(self.viewItem(for: CrawlBarMenuSectionHeaderView(title: "Suggested"), enabled: false))
+            for installation in suggestedInstallations {
+                addCrawler(installation, content: CrawlBarMenuSuggestionView(
+                    installation: installation,
+                    onOpen: { openSettings(installation.id) }))
+            }
+        }
 
         menu.addItem(.separator())
         if model.moreCrawlerCount > 0 {
@@ -90,111 +100,34 @@ struct CrawlBarStatusMenuBuilder {
             keyEquivalent: "q",
             systemImage: "power"))
 
-        self.itemFactory.refreshViewHeights(in: menu)
+        let width = CrawlBarMenuMetrics.width
+        for item in menu.items {
+            guard let view = item.view as? CrawlBarMenuItemHostingView else { continue }
+            let height = view.measuredHeight(width: width)
+            view.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        }
     }
 
     func clearHighlights(in menu: NSMenu) {
-        self.itemFactory.clearHighlights(in: menu)
-    }
-
-    private func addMyCrawlers(
-        _ installations: [CrawlAppInstallation],
-        statuses: [CrawlAppID: CrawlAppStatus],
-        to menu: NSMenu,
-        target: AnyObject,
-        selector: Selector,
-        openSettings: @escaping (CrawlAppID?) -> Void)
-    {
-        guard !installations.isEmpty else { return }
-        menu.addItem(self.viewItem(for: CrawlBarMenuSeparatorRowView(), enabled: false))
-        for (index, installation) in installations.enumerated() {
-            menu.addItem(self.appMenuItem(
-                for: installation,
-                status: statuses[installation.id],
-                target: target,
-                selector: selector,
-                openSettings: openSettings))
-            if index < installations.count - 1 {
-                menu.addItem(self.viewItem(for: CrawlBarMenuSeparatorRowView(), enabled: false))
-            }
+        for item in menu.items {
+            (item.view as? CrawlBarMenuItemHostingView)?.setHighlighted(false)
         }
     }
 
-    private func addSuggestedCrawlers(
-        _ installations: [CrawlAppInstallation],
-        hasMyCrawlers: Bool,
-        to menu: NSMenu,
-        target: AnyObject,
-        selector: Selector,
-        openSettings: @escaping (CrawlAppID?) -> Void)
-    {
-        guard !installations.isEmpty else { return }
-        if hasMyCrawlers {
-            menu.addItem(self.viewItem(for: CrawlBarMenuSeparatorRowView(), enabled: false))
+    private func viewItem(for content: some View, enabled: Bool) -> NSMenuItem {
+        let item = NSMenuItem()
+        item.isEnabled = enabled
+        let view: CrawlBarMenuItemHostingView
+        if enabled {
+            let highlight = CrawlBarMenuItemHighlightState()
+            let root = CrawlBarMenuItemContainerView(highlightState: highlight) { content }
+            view = CrawlBarMenuItemHostingView(rootView: AnyView(root), highlightState: highlight)
+        } else {
+            let root = content.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            view = CrawlBarMenuItemHostingView(rootView: AnyView(root))
         }
-        menu.addItem(self.viewItem(for: CrawlBarMenuSectionHeaderView(title: "Suggested"), enabled: false))
-        for installation in installations {
-            menu.addItem(self.suggestedMenuItem(
-                for: installation,
-                target: target,
-                selector: selector,
-                openSettings: openSettings))
-        }
-    }
-
-    private func appMenuItem(
-        for installation: CrawlAppInstallation,
-        status: CrawlAppStatus?,
-        target: AnyObject,
-        selector: Selector,
-        openSettings: @escaping (CrawlAppID?) -> Void)
-        -> NSMenuItem
-    {
-        let card = CrawlBarMenuCardView(
-            installation: installation,
-            status: status,
-            onOpen: { openSettings(installation.id) })
-        return self.crawlerItem(
-            for: card,
-            installation: installation,
-            target: target,
-            selector: selector)
-    }
-
-    private func suggestedMenuItem(
-        for installation: CrawlAppInstallation,
-        target: AnyObject,
-        selector: Selector,
-        openSettings: @escaping (CrawlAppID?) -> Void)
-        -> NSMenuItem
-    {
-        let row = CrawlBarMenuSuggestionView(
-            installation: installation,
-            onOpen: { openSettings(installation.id) })
-        return self.crawlerItem(
-            for: row,
-            installation: installation,
-            target: target,
-            selector: selector)
-    }
-
-    private func crawlerItem(
-        for content: some View,
-        installation: CrawlAppInstallation,
-        target: AnyObject,
-        selector: Selector)
-        -> NSMenuItem
-    {
-        let item = self.viewItem(for: content, enabled: true, highlightable: true)
-        item.title = CrawlBarCrawlerTitle.text(for: installation.id, manifest: installation.manifest)
-        item.representedObject = installation.id
-        item.target = target
-        item.action = selector
+        item.view = view
         return item
-    }
-
-    private func viewItem(for content: some View, enabled: Bool, highlightable: Bool = false) -> NSMenuItem {
-        self.itemFactory.makeItem(for: content, enabled: enabled, highlightable: highlightable)
     }
 
     private func actionItem(
@@ -202,14 +135,12 @@ struct CrawlBarStatusMenuBuilder {
         action: Selector,
         target: AnyObject,
         keyEquivalent: String = "",
-        systemImage: String? = nil)
+        systemImage: String)
         -> NSMenuItem
     {
         let item = NSMenuItem(title: title, action: action, keyEquivalent: keyEquivalent)
         item.target = target
-        if let systemImage {
-            item.image = NSImage(systemSymbolName: systemImage, accessibilityDescription: title)
-        }
+        item.image = NSImage(systemSymbolName: systemImage, accessibilityDescription: title)
         return item
     }
 }

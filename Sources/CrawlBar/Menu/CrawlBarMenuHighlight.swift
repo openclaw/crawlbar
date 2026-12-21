@@ -24,10 +24,6 @@ enum CrawlBarMenuHighlightStyle {
     static func secondary(_ highlighted: Bool) -> Color {
         highlighted ? self.selectionText.opacity(0.86) : self.normalSecondaryText
     }
-
-    static func selectionBackground(_ highlighted: Bool) -> Color {
-        highlighted ? Color(nsColor: .selectedContentBackgroundColor) : .clear
-    }
 }
 
 @MainActor
@@ -48,29 +44,18 @@ private struct CrawlBarMenuItemSelectionBackground: Shape {
 
 struct CrawlBarMenuItemContainerView<Content: View>: View {
     @ObservedObject var highlightState: CrawlBarMenuItemHighlightState
-    let showsSubmenuIndicator: Bool
     @ViewBuilder var content: Content
 
     var body: some View {
         self.content
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.trailing, self.showsSubmenuIndicator ? CrawlBarMenuMetrics.submenuIndicatorTrailingPadding : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.crawlBarMenuItemHighlighted, self.highlightState.isHighlighted)
             .foregroundStyle(CrawlBarMenuHighlightStyle.primary(self.highlightState.isHighlighted))
             .background(alignment: .topLeading) {
                 if self.highlightState.isHighlighted {
                     CrawlBarMenuItemSelectionBackground()
-                        .fill(CrawlBarMenuHighlightStyle.selectionBackground(true))
-                }
-            }
-            .overlay(alignment: .topTrailing) {
-                if self.showsSubmenuIndicator {
-                    Image(systemName: "chevron.right")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(CrawlBarMenuHighlightStyle.secondary(self.highlightState.isHighlighted))
-                        .padding(.top, 8)
-                        .padding(.trailing, CrawlBarMenuMetrics.submenuIndicatorTrailingPadding)
+                        .fill(Color(nsColor: .selectedContentBackgroundColor))
                 }
             }
     }

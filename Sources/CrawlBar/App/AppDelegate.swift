@@ -129,8 +129,8 @@ final class CrawlBarAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
     }
 
     private func syncRefreshAnimation() {
-        self.updateStatusButtonImage()
         if self.model.isRefreshing {
+            self.updateStatusButtonImage()
             guard self.refreshAnimationTimer == nil else { return }
             self.refreshAnimationTimer = Timer.scheduledTimer(withTimeInterval: 0.16, repeats: true) { [weak self] _ in
                 Task { @MainActor in
@@ -233,7 +233,7 @@ final class CrawlBarAppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate
 
     func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
         for menuItem in menu.items {
-            guard let view = menuItem.view as? CrawlBarMenuItemHighlighting else { continue }
+            guard let view = menuItem.view as? CrawlBarMenuItemHostingView else { continue }
             view.setHighlighted(menuItem == item && menuItem.isEnabled)
         }
     }

@@ -2,21 +2,9 @@ import AppKit
 import SwiftUI
 
 @MainActor
-protocol CrawlBarMenuItemMeasuring: AnyObject {
-    func measuredHeight(width: CGFloat) -> CGFloat
-}
-
-@MainActor
-protocol CrawlBarMenuItemHighlighting: AnyObject {
-    func setHighlighted(_ highlighted: Bool)
-}
-
-@MainActor
-final class CrawlBarMenuItemHostingView: NSView, CrawlBarMenuItemMeasuring, CrawlBarMenuItemHighlighting {
+final class CrawlBarMenuItemHostingView: NSView {
     private let highlightState: CrawlBarMenuItemHighlightState?
     private let hostingController: NSHostingController<AnyView>
-    private var cachedWidth: CGFloat?
-    private var cachedHeight: CGFloat?
 
     override var allowsVibrancy: Bool { true }
 
@@ -53,9 +41,6 @@ final class CrawlBarMenuItemHostingView: NSView, CrawlBarMenuItemMeasuring, Craw
     }
 
     func measuredHeight(width: CGFloat) -> CGFloat {
-        if self.cachedWidth == width, let cachedHeight {
-            return cachedHeight
-        }
         if self.frame.size.width != width || self.bounds.size.width != width {
             self.frame.size.width = width
             self.bounds.size.width = width
@@ -67,10 +52,7 @@ final class CrawlBarMenuItemHostingView: NSView, CrawlBarMenuItemMeasuring, Craw
         let measured = self.hostingController.sizeThatFits(in: proposed)
         let safeHeight = self.safeMeasuredHeight(from: measured.height)
         let scale = self.window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
-        let rounded = ceil(safeHeight * scale) / scale
-        self.cachedWidth = width
-        self.cachedHeight = rounded
-        return rounded
+        return ceil(safeHeight * scale) / scale
     }
 
     private func configureHostingView() {

@@ -64,7 +64,7 @@ struct CrawlBarAppDetailView: View {
             return warning
         }
         guard let latestResult, !latestResult.succeeded else { return nil }
-        return latestResult.userFacingRunMessage ?? "\(Self.actionTitle(latestResult.action)) failed with exit \(latestResult.exitCode)"
+        return latestResult.userFacingRunMessage ?? "\(CrawlBarSettingsModel.actionTitle(latestResult.action)) failed with exit \(latestResult.exitCode)"
     }
 
     func issueDuplicatesStatusSummary(_ issue: String) -> Bool {
@@ -109,31 +109,6 @@ struct CrawlBarAppDetailView: View {
             return "\(location) · \(branch)"
         }
         return location
-    }
-
-    static func actionTitle(_ action: String) -> String {
-        switch action {
-        case "refresh":
-            "Sync"
-        case "doctor":
-            "Doctor"
-        case "unlock":
-            "Unlock"
-        case "publish":
-            "Publish"
-        case "cloud-publish":
-            "Cloud Publish"
-        case "remote-status":
-            "Remote Status"
-        case "remote-archives":
-            "Remote Archives"
-        case "update":
-            "Update"
-        case "desktop-cache-import":
-            "Desktop Import"
-        default:
-            action
-        }
     }
 
     var effectiveState: CrawlAppState {

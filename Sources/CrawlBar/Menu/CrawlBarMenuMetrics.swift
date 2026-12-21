@@ -8,5 +8,4 @@ enum CrawlBarMenuMetrics {
     static let selectionHorizontalInset: CGFloat = 6
     static let selectionVerticalInset: CGFloat = 2
     static let selectionCornerRadius: CGFloat = 6
-    static let submenuIndicatorTrailingPadding: CGFloat = 10
 }

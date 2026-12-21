@@ -112,25 +112,18 @@ extension CrawlBarSettingsModel {
     nonisolated static func loadSnapshot() throws -> CrawlBarSettingsSnapshot {
         let store = CrawlBarConfigStore()
         let registry = CrawlAppRegistry()
-        let nativeConfigStore = CrawlNativeConfigStore()
         let logStore = CrawlActionLogStore()
         let config = try store.loadOrCreateDefault()
         let loadedInstallations = try registry.installations(includeDisabled: true)
-        let manifests = Dictionary(uniqueKeysWithValues: loadedInstallations.map { ($0.id, $0.manifest) })
         let appConfigsByID = Dictionary(uniqueKeysWithValues: config.apps.map { ($0.id, $0) })
         let installationsByID = Dictionary(uniqueKeysWithValues: loadedInstallations.map { ($0.id, $0) })
         let apps = loadedInstallations.map { installation in
-            let appConfig = appConfigsByID[installation.id] ?? CrawlBarAppConfig(
+            var appConfig = appConfigsByID[installation.id] ?? CrawlBarAppConfig(
                 id: installation.id,
                 enabled: installation.manifest.availability == .available,
                 showInMenuBar: installation.manifest.availability == .available)
-            guard let manifest = manifests[appConfig.id] else { return appConfig }
-            var copy = appConfig
-            copy.configValues = nativeConfigStore.resolvedConfigValues(
-                appConfig: appConfig,
-                manifest: manifest,
-                includeSecrets: false)
-            return copy
+            appConfig.configValues = installation.configValues
+            return appConfig
         }
         return CrawlBarSettingsSnapshot(
             apps: Self.sortedAppConfigs(apps, installationsByID: installationsByID),
@@ -146,12 +139,8 @@ extension CrawlBarSettingsModel {
         installationsByID: [CrawlAppID: CrawlAppInstallation])
         -> [CrawlBarAppConfig]
     {
-        let originalIndex = Dictionary(uniqueKeysWithValues: apps.enumerated().map { ($0.element.id, $0.offset) })
-        return apps.sorted { lhs, rhs in
-            let lhsRank = Self.sidebarRank(installation: installationsByID[lhs.id])
-            let rhsRank = Self.sidebarRank(installation: installationsByID[rhs.id])
-            if lhsRank != rhsRank { return lhsRank < rhsRank }
-            return (originalIndex[lhs.id] ?? Int.max) < (originalIndex[rhs.id] ?? Int.max)
+        apps.sorted { lhs, rhs in
+            Self.sidebarRank(installation: installationsByID[lhs.id]) < Self.sidebarRank(installation: installationsByID[rhs.id])
         }
     }
 
