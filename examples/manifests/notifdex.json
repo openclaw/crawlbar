@@ -19,7 +19,7 @@
       "--json"
     ]
   },
-  "description": "Local-first macOS + iOS notification archive, People notebook, and Today follow-ups (strictly read-only SQLite WAL; no Full Disk Access).",
+  "description": "Read archive counts and capture freshness from the local Notifdex CLI.",
   "display_name": "Notifdex",
   "id": "notifdex",
   "paths": {

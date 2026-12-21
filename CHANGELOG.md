@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show counts and capture freshness for Notifdex with the optional read-only example manifest. Thanks @qzyu999 (#60).
+
 ## 0.6.1 - 2026-12-05
 
 **Highlights:** Preserve native crawler settings faithfully and keep action-log history bounded, with macOS 14 compatibility verified for every release architecture.

@@ -55,7 +55,9 @@ public struct CrawlStatusMapper: Sendable {
             default:
                 if self.isWacliManifest(manifest) {
                     status = self.wacliStatus(object, result: result, staleAfterSeconds: staleAfterSeconds)
-                } else if self.isNotifdexStatus(object, manifest: manifest) {
+                } else if (manifest.id.rawValue == "notifdex" || manifest.binary.name == "notifdex"),
+                          object["observationCount"] != nil
+                {
                     status = self.notifdexStatus(object, result: result, staleAfterSeconds: staleAfterSeconds)
                 } else {
                     status = self.genericStatus(object, result: result, staleAfterSeconds: staleAfterSeconds)

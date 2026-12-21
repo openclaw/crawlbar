@@ -57,41 +57,41 @@ extension CrawlBarSelfTest {
     }
 
     static func testStatusMapperNormalizesNotifdexSnapshot() throws {
-        let manifestData = try Data(contentsOf: URL(fileURLWithPath: "examples/manifests/notifdex.json"))
-        let manifest = try CrawlCoding.makeJSONDecoder().decode(CrawlAppManifest.self, from: manifestData)
-        let staleEpoch = Date().timeIntervalSince1970 - 3_600
-        let notifdexOutput = """
-        {
-          "agentAccessEnabled": true,
-          "contractVersion": 1,
-          "lastCapturedAt": \(staleEpoch),
-          "observationCount": 42,
-          "openFollowUpCount": 1,
-          "peopleCount": 3,
-          "schemaVersion": 14,
-          "syncPaired": true,
-          "workspaceCount": 2
+        let example = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("examples/manifests/notifdex.json")
+        let manifest = try CrawlCoding.makeJSONDecoder().decode(CrawlAppManifest.self, from: Data(contentsOf: example))
+        let mapper = CrawlStatusMapper()
+        func snapshot(_ json: String, for app: CrawlAppManifest) -> CrawlAppStatus {
+            let result = CrawlCommandResult(
+                appID: app.id, action: "status", exitCode: 0, stdout: json, stderr: "",
+                startedAt: Date(), finishedAt: Date())
+            return mapper.status(from: result, manifest: app, staleAfterSeconds: 900)
         }
+
+        let output = """
+        {"contractVersion":2,"lastCapturedAt":1700000000,"observationCount":42,
+         "openFollowUpCount":1,"peopleCount":3,"workspaceCount":2,"schemaVersion":14}
         """
-        let result = CrawlCommandResult(
-            appID: CrawlAppID(rawValue: "notifdex"),
-            action: "status",
-            exitCode: 0,
-            stdout: notifdexOutput,
-            stderr: "",
-            startedAt: Date(),
-            finishedAt: Date())
-        let status = CrawlStatusMapper().status(
-            from: result,
-            manifest: manifest,
-            staleAfterSeconds: 900)
-        try Self.expect(status.counts.contains(CrawlCount(id: "observations", label: "Observations", value: 42)), "notifdex observationCount maps")
-        try Self.expect(status.counts.contains(CrawlCount(id: "people", label: "People", value: 3)), "notifdex peopleCount maps")
-        try Self.expect(status.counts.contains(CrawlCount(id: "workspaces", label: "Workspaces", value: 2)), "notifdex workspaceCount maps")
-        try Self.expect(status.counts.contains(CrawlCount(id: "open_follow_ups", label: "Open Follow-Ups", value: 1)), "notifdex openFollowUpCount maps")
-        try Self.expect(status.lastSyncAt != nil, "notifdex lastCapturedAt maps to lastSyncAt")
-        try Self.expect(status.freshness?.status == .stale, "notifdex old capture maps to stale freshness")
-        try Self.expect(status.state == .stale, "notifdex stale capture drives stale state")
-        try Self.expect(status.summary == "42 observations, 3 people", "notifdex summary reflects mapped counts")
+        let status = snapshot(output, for: manifest)
+        try Self.expect(status.counts == [
+            CrawlCount(id: "observations", label: "Observations", value: 42),
+            CrawlCount(id: "people", label: "People", value: 3),
+            CrawlCount(id: "workspaces", label: "Workspaces", value: 2),
+            CrawlCount(id: "open_follow_ups", label: "Open Follow-Ups", value: 1),
+        ], "Notifdex snapshot counts retain their order")
+        try Self.expect(status.lastSyncAt == Date(timeIntervalSince1970: 1_700_000_000), "capture epoch is in seconds")
+        try Self.expect(status.freshness?.status == .stale && status.state == .stale, "old captures are stale")
+        try Self.expect(status.summary == "42 observations, 3 people", "summary uses the leading counters")
+
+        let empty = snapshot(#"{"observationCount":0}"#, for: manifest)
+        try Self.expect(empty.counts.first?.value == 0 && empty.freshness == nil, "an empty archive has no capture time")
+        var unrelated = manifest
+        unrelated.id = CrawlAppID(rawValue: "other")
+        unrelated.binary.name = "other"
+        let other = snapshot(output, for: unrelated)
+        try Self.expect(other.counts.isEmpty && other.lastSyncAt == nil, "only Notifdex uses the snapshot adapter")
     }
 }
