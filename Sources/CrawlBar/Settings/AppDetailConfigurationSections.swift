@@ -88,7 +88,7 @@ extension CrawlBarAppDetailView {
         Binding(
             get: { self.app.configValues[option.id] ?? option.defaultValue ?? "" },
             set: {
-                let value = $0.nilIfBlank
+                let value = option.persistedValue($0)
                 self.app.configValues[option.id] = value
                 self.configValueChanged(option, value)
             })

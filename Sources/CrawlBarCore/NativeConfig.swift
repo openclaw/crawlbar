@@ -29,12 +29,24 @@ public struct CrawlNativeConfigStore: @unchecked Sendable {
         clearMissingSecretIDs: Set<String> = [])
         throws
     {
-        guard manifest.configOptions.contains(where: { $0.configKey?.nilIfBlank != nil }),
+        try self.write(appConfig: appConfig, manifest: manifest, editing: nil, clearMissingSecretIDs: clearMissingSecretIDs)
+    }
+
+    package func write(
+        appConfig: CrawlBarAppConfig,
+        manifest: CrawlAppManifest,
+        editing option: CrawlAppManifest.ConfigOption?,
+        clearMissingSecretIDs: Set<String>)
+        throws
+    {
+        let options = option.map { [$0] } ?? manifest.configOptions
+        guard options.contains(where: { $0.configKey?.nilIfBlank != nil }),
               let path = self.configPath(appConfig: appConfig, manifest: manifest)
         else { return }
         try self.write(
             values: appConfig.configValues,
-            manifest: manifest,
+            options: options,
+            explicitEdit: option != nil,
             path: path,
             clearMissingSecretIDs: clearMissingSecretIDs)
         self.cache.remove(path: PathExpander.expandHome(path), appID: manifest.id)
@@ -57,41 +69,67 @@ public struct CrawlNativeConfigStore: @unchecked Sendable {
         }
     }
 
+    package func validateForEditing(
+        appConfig: CrawlBarAppConfig,
+        manifest: CrawlAppManifest,
+        option: CrawlAppManifest.ConfigOption)
+        throws
+    {
+        try option.validateNumber(appConfig.configValues[option.id])
+        guard let path = self.configPath(appConfig: appConfig, manifest: manifest) else { return }
+        _ = try self.read(path: path, manifest: manifest)
+    }
+
     public func read(path: String, manifest: CrawlAppManifest) throws -> [String: String] {
         guard self.fileManager.fileExists(atPath: path) else { return [:] }
-        let lines = try String(contentsOfFile: path, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let arrayPaths = Self.arrayTablePaths(in: lines)
-        var values: [String: String] = [:]
-        var section: String? = ""
-        var optionIDsByConfigKey: [String: String] = [:]
+        return try self.readValues(path: path, manifest: manifest)
+    }
+
+    private func readValues(path: String, manifest: CrawlAppManifest, requiredScalars: Set<String> = []) throws -> [String: String] {
+        var optionIDsByConfigKey: [[String]: String] = [:]
         for option in manifest.configOptions {
-            guard let key = option.configKey?.nilIfBlank,
-                  optionIDsByConfigKey[key] == nil
-            else { continue }
-            optionIDsByConfigKey[key] = option.id
+            guard let key = option.configKey?.nilIfBlank else { continue }
+            let path = Self.keyPathComponents(key)
+            if optionIDsByConfigKey[path] == nil { optionIDsByConfigKey[path] = option.id }
         }
-        for index in Self.statementIndices(in: lines) {
-            let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
-            if let header = Self.tableHeader(trimmed) {
-                section = header.isArray ? nil : header.name
+        let source = try String(contentsOfFile: path, encoding: .utf8)
+        return try Self.readValues(in: Self.statements(in: source), optionIDsByConfigKey: optionIDsByConfigKey, requiredScalars: requiredScalars)
+    }
+
+    static func readValues(
+        in statements: [Substring],
+        optionIDsByConfigKey: [[String]: String],
+        requiredScalars: Set<String>)
+        throws -> [String: String]
+    {
+        let arrayPaths = Self.arrayTablePaths(in: statements)
+        var values: [String: String] = [:]
+        var pending = try Self.assignments(in: statements)
+        while let assignment = pending.popLast() {
+            // Read-only checks can inspect inline members. Editable settings must
+            // exclude them because scalar writes cannot clear an inline member.
+            if assignment.rawValue.hasPrefix("{"),
+               optionIDsByConfigKey.contains(where: { path, id in
+                   requiredScalars.contains(id) && path.count > assignment.path.count && path.starts(with: assignment.path)
+               })
+            {
+                let entries = try Self.statements(in: String(assignment.rawValue.dropFirst()), insideTable: true)
+                pending.append(contentsOf: try Self.assignments(in: entries, under: assignment.path))
+            }
+            guard let optionID = optionIDsByConfigKey[assignment.path],
+                  !arrayPaths.contains(where: { assignment.path.starts(with: $0) })
+            else { continue }
+            if assignment.isCollection || Self.isMultiline(assignment.source) {
+                if requiredScalars.contains(optionID) { throw CocoaError(.fileReadCorruptFile) }
                 continue
             }
-            guard let section, let equals = trimmed.firstIndex(of: "=") else { continue }
-            let key = trimmed[..<equals].trimmingCharacters(in: .whitespaces)
-            let fullKey = section.isEmpty ? key : "\(section).\(key)"
-            guard !Self.isArrayValue(fullKey, arrayPaths: arrayPaths) else { continue }
-            guard let optionID = optionIDsByConfigKey[fullKey] else { continue }
-            let raw = trimmed[trimmed.index(after: equals)...].trimmingCharacters(in: .whitespaces)
-            values[optionID] = Self.decodeTomlScalar(raw)
+            values[optionID] = Self.decodeTomlScalar(assignment.rawValue)
         }
         return values
     }
 
     func publicationValues(path: String, manifest: CrawlAppManifest, optionIDs: Set<String>) throws -> [String: String] {
-        guard self.fileManager.fileExists(atPath: path) else {
-            throw CocoaError(.fileReadNoSuchFile)
-        }
-        return try self.read(path: path, manifest: manifest).filter { optionIDs.contains($0.key) }
+        try self.readValues(path: path, manifest: manifest, requiredScalars: optionIDs).filter { optionIDs.contains($0.key) }
     }
 
     private func cachedRead(path: String, manifest: CrawlAppManifest) -> [String: String] {
@@ -127,112 +165,100 @@ public struct CrawlNativeConfigStore: @unchecked Sendable {
 
     private func write(
         values: [String: String],
-        manifest: CrawlAppManifest,
+        options: [CrawlAppManifest.ConfigOption],
+        explicitEdit: Bool,
         path: String,
         clearMissingSecretIDs: Set<String>)
         throws
     {
         let url = URL(fileURLWithPath: PathExpander.expandHome(path))
-        let hasWritableValues = manifest.configOptions.contains { option in
+        let hasWritableValues = options.contains { option in
             guard option.configKey?.nilIfBlank != nil else { return false }
-            return Self.persistedConfigValue(values[option.id], kind: option.kind) != nil
+            return option.persistedValue(values[option.id]) != nil
         }
         guard self.fileManager.fileExists(atPath: url.path) || hasWritableValues else { return }
         let directory = url.deletingLastPathComponent()
         if !self.fileManager.fileExists(atPath: directory.path) {
             try self.fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
         }
-        var lines: [String]
-        if self.fileManager.fileExists(atPath: url.path) {
-            lines = try String(contentsOf: url, encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        } else {
-            lines = []
+        let source = self.fileManager.fileExists(atPath: url.path)
+            ? try String(contentsOf: url, encoding: .utf8) : ""
+        var edited = source
+        let arrayPaths = try Self.arrayTablePaths(in: Self.statements(in: source))
+        for option in options {
+            guard let key = option.configKey?.nilIfBlank,
+                  !Self.isArrayValue(key, arrayPaths: arrayPaths)
+            else { continue }
+            try option.validateNumber(values[option.id])
+            let value = option.persistedValue(values[option.id])
+            let clearing = clearMissingSecretIDs.contains(option.id)
+            if value == nil, option.kind == .secret, !clearing { continue }
+            let encoded = value.map { Self.encodeTomlScalar($0, kind: option.kind) }
+            try Self.update(key, value: encoded, explicitEdit: explicitEdit || clearing, in: &edited)
         }
-
-        let originalLines = lines
-        let arrayPaths = Self.arrayTablePaths(in: lines)
-        for option in manifest.configOptions {
-            guard let configKey = option.configKey?.nilIfBlank else { continue }
-            // Saved overrides are still valid, but scalar writes cannot select an array element.
-            guard !Self.isArrayValue(configKey, arrayPaths: arrayPaths) else { continue }
-            guard let value = Self.persistedConfigValue(values[option.id], kind: option.kind) else {
-                if option.kind == .secret, !clearMissingSecretIDs.contains(option.id) {
-                    continue
-                }
-                Self.remove(configKey: configKey, in: &lines)
-                continue
-            }
-            Self.set(configKey: configKey, value: Self.encodeTomlScalar(value, kind: option.kind), in: &lines)
-        }
-
-        if lines != originalLines {
-            try (lines.joined(separator: "\n") + "\n").write(to: url, atomically: true, encoding: .utf8)
+        if edited != source {
+            try edited.write(to: url, atomically: true, encoding: .utf8)
         }
         try self.fileManager.setAttributes([.posixPermissions: NSNumber(value: Int16(0o600))], ofItemAtPath: url.path)
     }
 
-    private func configPath(appConfig: CrawlBarAppConfig, manifest: CrawlAppManifest) -> String? {
+    func configPath(appConfig: CrawlBarAppConfig, manifest: CrawlAppManifest) -> String? {
         (appConfig.configPath?.nilIfBlank ?? manifest.paths.defaultConfig?.nilIfBlank)
             .map { PathExpander.expandHome($0) }
     }
 
-    private static func set(configKey: String, value: String, in lines: inout [String]) {
-        let parts = configKey.split(separator: ".").map(String.init)
-        guard let key = parts.last else { return }
-        let section = parts.dropLast().joined(separator: ".")
-        let sectionRange = Self.sectionRange(section, in: lines)
-        let keyLine = "\(key) = \(value)"
-
-        if let sectionRange {
-            for index in Self.statementIndices(in: lines) where sectionRange.contains(index) {
-                let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
-                guard let equals = trimmed.firstIndex(of: "=") else { continue }
-                let existingKey = trimmed[..<equals].trimmingCharacters(in: .whitespaces)
-                if existingKey == key {
-                    lines[index] = keyLine
-                    return
-                }
-            }
-            lines.insert(keyLine, at: sectionRange.upperBound)
+    private static func update(_ configKey: String, value: String?, explicitEdit: Bool, in source: inout String) throws {
+        let statements = try Self.statements(in: source)
+        let path = Self.keyPathComponents(configKey)
+        let assignments = try Self.assignments(in: statements)
+        if let assignment = assignments.first(where: { $0.path == path }) {
+            let line = assignment.source
+            guard !assignment.isCollection else { return }
+            if !explicitEdit, Self.isMultiline(line) { return }
+            var end = line.endIndex
+            if value == nil, end != source.endIndex { end = source.index(after: end) }
+            let replacement = value.map { "\(assignment.key) = \($0)" } ?? ""
+            source.replaceSubrange(line.startIndex..<end, with: replacement)
             return
         }
 
-        if !section.isEmpty {
-            if !lines.isEmpty, lines.last?.nilIfBlank != nil {
-                lines.append("")
-            }
-            lines.append("[\(section)]")
+        guard let value else { return }
+        // A scalar cannot redefine a table or extend an existing value.
+        if assignments.contains(where: { path.starts(with: $0.path) || $0.path.starts(with: path) }) { return }
+        for header in statements.compactMap(Self.tableHeader) {
+            if Self.keyPathComponents(header.name).starts(with: path) { return }
         }
-        lines.append(keyLine)
+        let tokens = Self.keyPathTokens(configKey)
+        let parent = path.dropLast()
+        let sibling = assignments.first { $0.sectionDepth < parent.count && $0.path.starts(with: parent) }
+        let depth = sibling?.sectionDepth ?? parent.count
+        let section = tokens.prefix(depth).joined(separator: ".")
+        let key = tokens.dropFirst(depth).joined(separator: ".")
+        let replacement = "\(key) = \(value)"
+        let range = Self.sectionRange(section, in: statements)
+        let newline = source.first(where: { $0 == "\n" || $0 == "\r\n" }).map(String.init) ?? "\n"
+        if let range, range.upperBound < statements.count {
+            source.insert(contentsOf: replacement + newline, at: statements[range.upperBound].startIndex)
+            return
+        }
+        if let last = source.last, last != "\n", last != "\r\n" { source += newline }
+        if range == nil, !section.isEmpty {
+            if statements.last?.trimmingCharacters(in: .whitespaces).isEmpty == false { source += newline }
+            source += "[\(section)]" + newline
+        }
+        source += replacement + newline
     }
 
-    private static func remove(configKey: String, in lines: inout [String]) {
-        let parts = configKey.split(separator: ".").map(String.init)
-        guard let key = parts.last else { return }
-        let section = parts.dropLast().joined(separator: ".")
-        guard let sectionRange = Self.sectionRange(section, in: lines) else { return }
-        for index in Self.statementIndices(in: lines) where sectionRange.contains(index) {
-            let trimmed = lines[index].trimmingCharacters(in: .whitespaces)
-            guard let equals = trimmed.firstIndex(of: "=") else { continue }
-            let existingKey = trimmed[..<equals].trimmingCharacters(in: .whitespaces)
-            if existingKey == key {
-                lines.remove(at: index)
-                return
-            }
-        }
-    }
-
-    private static func sectionRange(_ section: String, in lines: [String]) -> Range<Int>? {
-        let statements = Self.statementIndices(in: lines)
+    private static func sectionRange(_ section: String, in lines: [Substring]) -> Range<Int>? {
         if section.isEmpty {
-            let end = statements.first { Self.tableHeader(lines[$0]) != nil } ?? lines.count
+            let end = lines.firstIndex { Self.tableHeader($0) != nil } ?? lines.count
             return 0..<end
         }
 
         var start: Int?
-        for index in statements {
+        for index in lines.indices {
             guard let header = Self.tableHeader(lines[index]) else { continue }
-            if !header.isArray, header.name == section {
+            if !header.isArray, Self.keyPathComponents(header.name) == Self.keyPathComponents(section) {
                 start = index + 1
                 continue
             }
@@ -244,7 +270,7 @@ public struct CrawlNativeConfigStore: @unchecked Sendable {
         return start..<lines.count
     }
 
-    private static func tableHeader(_ line: String) -> (name: String, isArray: Bool)? {
+    static func tableHeader(_ line: Substring) -> (name: String, isArray: Bool)? {
         let text = line.trimmingCharacters(in: .whitespaces)
         guard text.hasPrefix("[") else { return nil }
         let isArray = text.hasPrefix("[[")
@@ -274,15 +300,15 @@ public struct CrawlNativeConfigStore: @unchecked Sendable {
                 end = text.index(after: end)
             }
             let suffix = text[end...].trimmingCharacters(in: .whitespaces)
-            guard suffix.isEmpty || suffix.hasPrefix("#") else { return nil }
+            guard suffix.isEmpty || suffix.unicodeScalars.first == "#" else { return nil }
             return (String(text[start..<index]).trimmingCharacters(in: .whitespaces), isArray)
         }
         return nil
     }
 
-    private static func arrayTablePaths(in lines: [String]) -> [[String]] {
-        Self.statementIndices(in: lines).compactMap { index in
-            guard let header = Self.tableHeader(lines[index]), header.isArray else { return nil }
+    private static func arrayTablePaths(in lines: [Substring]) -> [[String]] {
+        lines.compactMap { line in
+            guard let header = Self.tableHeader(line), header.isArray else { return nil }
             return Self.keyPathComponents(header.name)
         }
     }
@@ -303,47 +329,30 @@ public struct CrawlNativeConfigStore: @unchecked Sendable {
     }
 
     private static func decodeTomlScalar(_ value: String) -> String {
-        let stripped = Self.stripInlineTomlComment(value)
-        let scalars = stripped.unicodeScalars
-        if scalars.first == "'", !scalars.starts(with: "'''".unicodeScalars), scalars.last == "'", scalars.count >= 2 {
-            return String(scalars.dropFirst().dropLast())
+        let scalars = Array(value.unicodeScalars)
+        guard let delimiter = scalars.first, delimiter == "\"" || delimiter == "'" else {
+            return String(value.unicodeScalars.prefix { $0 != "#" }).trimmingCharacters(in: .whitespaces)
         }
-        if !scalars.starts(with: "\"\"\"".unicodeScalars) {
-            return Self.decodeTomlBasicString(stripped)
-        }
-        return stripped
-    }
-
-    // go-toml writes `key = 'literal' # comment`. A later save must see the
-    // literal text, not the quotes or the comment.
-    private static func stripInlineTomlComment(_ value: String) -> String {
-        let characters = Array(value.unicodeScalars)
-        var quote: Unicode.Scalar?
-        var index = 0
-        while index < characters.count {
-            let character = characters[index]
-            if let delimiter = quote {
-                if delimiter == "\"", character == "\\" {
-                    index += 2
-                    continue
-                }
-                if character == delimiter {
-                    quote = nil
-                }
+        // A triple-quoted literal can fit on one line. Only a closing delimiter
+        // ends the value, so hashes and shorter quote runs remain part of it.
+        let width = scalars.prefix(3).elementsEqual([delimiter, delimiter, delimiter]) ? 3 : 1
+        var index = width
+        while index < scalars.count {
+            if delimiter == "\"", scalars[index] == "\\" {
+                index += 2
+                continue
+            }
+            guard scalars[index] == delimiter else {
                 index += 1
                 continue
             }
-            if character == "#" {
-                return String(String.UnicodeScalarView(characters[..<index])).trimmingCharacters(in: .whitespaces)
-            }
-            if character == "\"" || character == "'" {
-                quote = character
-                index += 1
-                continue
-            }
-            index += 1
+            let start = index
+            repeat { index += 1 } while index < scalars.count && scalars[index] == delimiter
+            guard index - start >= width else { continue }
+            let body = String(String.UnicodeScalarView(scalars[width..<(index - width)]))
+            return delimiter == "'" ? body : Self.decodeTomlBasicString("\"\(body)\"")
         }
-        return value.trimmingCharacters(in: .whitespaces)
+        return value
     }
 }
 

@@ -83,33 +83,25 @@ extension CrawlBarCLI {
             throw CLIError.usage("config set requires --value <value>")
         }
         var config = try store.loadOrCreateDefault()
-        if config.appConfig(for: appID) == nil, try registry.installation(for: appID) == nil {
+        let installation = try registry.installation(for: appID)
+        guard installation != nil || config.appConfig(for: appID) != nil else {
             throw CLIError.usage("unknown app: \(appID.rawValue)")
         }
+        let option = installation?.manifest.configOptions.first { $0.id == key }
+        let clear = option.map { $0.persistedValue(value) == nil } ?? (value.nilIfBlank == nil)
         let index = Self.ensureAppConfig(appID: appID, in: &config)
-        if value.nilIfBlank == nil {
-            config.apps[index].configValues.removeValue(forKey: key)
-        } else {
-            config.apps[index].configValues[key] = value
+        config.apps[index].configValues[key] = clear ? nil : value
+        let clearMissingSecretIDsByAppID: [CrawlAppID: Set<String>] = clear ? [appID: [key]] : [:]
+        if let installation, let option, option.configKey?.nilIfBlank != nil {
+            // Reject an incomplete native file before committing a saved override.
+            try nativeConfigStore.validateForEditing(appConfig: config.apps[index], manifest: installation.manifest, option: option)
         }
-        let clearMissingSecretIDsByAppID: [CrawlAppID: Set<String>] = value.nilIfBlank == nil ? [appID: [key]] : [:]
         try store.save(config, clearMissingSecretIDsByAppID: clearMissingSecretIDsByAppID)
-        if let installation = try registry.installation(for: appID),
-           let appConfig = config.appConfig(for: appID)
-        {
-            var nativeAppConfig = appConfig
-            var resolvedValues = nativeConfigStore.resolvedConfigValues(
-                appConfig: appConfig,
-                manifest: installation.manifest)
-            if value.nilIfBlank == nil {
-                resolvedValues.removeValue(forKey: key)
-            } else {
-                resolvedValues[key] = value
-            }
-            nativeAppConfig.configValues = resolvedValues
+        if let installation, let option {
             try nativeConfigStore.write(
-                appConfig: nativeAppConfig,
+                appConfig: config.apps[index],
                 manifest: installation.manifest,
+                editing: option,
                 clearMissingSecretIDs: clearMissingSecretIDsByAppID[appID] ?? [])
         }
         if options.json {

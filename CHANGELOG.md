@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Preserve spaces in Settings and CLI string values, keep native TOML line endings intact, and reject invalid numeric edits or incomplete assignments.
+- Verify the selected native destination before refresh and again before automatic publication. A changed destination requires a fresh sync.
+- Keep Gitcrawl queries on the configured repository when TOML contains CRLF line endings, inline comments, or multiline examples.
 - Show counts and capture freshness for Notifdex with the optional read-only example manifest. Thanks @qzyu999 (#60).
 
 ## 0.6.1 - 2026-12-05

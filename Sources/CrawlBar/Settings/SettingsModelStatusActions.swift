@@ -46,7 +46,7 @@ extension CrawlBarSettingsModel {
         let logStore = self.logStore
         let registry = self.registry
         Task.detached {
-            let actionConfigValues = registry.executionConfigValues(for: installation)
+            let actionConfigValues = registry.executionConfigValues(for: installation, runner: runner)
             let nativePublicationGuard = registry.nativePublicationGuard(for: installation, configValues: actionConfigValues, runner: runner)
             let message: String
             var actionError: CrawlAppStatus?
