@@ -2,6 +2,45 @@ import CrawlBarCore
 import Foundation
 
 extension CrawlBarSelfTest {
+    @MainActor
+    static func testStatusRefreshBatches() async throws {
+        let manifest = CrawlAppManifest(
+            id: CrawlAppID(rawValue: "fixture"),
+            displayName: "Fixture",
+            description: "",
+            binary: .init(name: "echo"),
+            branding: .init(),
+            paths: .init(),
+            commands: ["status": [#"{"state":"current","summary":"Ready"}"#]],
+            capabilities: [.status])
+        let command = CrawlAppInstallation(manifest: manifest, binaryPath: "/bin/echo")
+        var missing = command
+        missing.manifest.id = CrawlAppID(rawValue: "missing")
+        missing.binaryPath = nil
+        var disabled = command
+        disabled.manifest.id = CrawlAppID(rawValue: "disabled")
+        disabled.enabled = false
+
+        let service = CrawlStatusService()
+        let registry = CrawlAppRegistry()
+        var batches: [[CrawlAppID: CrawlAppStatus]] = []
+        await service.refresh([command, missing, disabled], registry: registry) { batches.append($0) }
+        try Self.expect(batches.count == 2, "immediate statuses precede command results")
+        try Self.expect(batches[0].count == 2 && batches[0][missing.id]?.state == .needsConfig, "missing binary is immediate")
+        try Self.expect(batches[0][disabled.id]?.state == .disabled, "disabled crawlers are immediate")
+        try Self.expect(batches[1][command.id]?.summary == "Ready", "command results arrive separately")
+
+        let cancelled = Task { @MainActor in
+            var deliveries = 0
+            await service.refresh([missing, command], registry: registry) { _ in
+                deliveries += 1
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+            return deliveries
+        }
+        try Self.expect(await cancelled.value == 1, "cancelled refresh stops after the immediate batch")
+    }
+
     static func testGogStatusServiceVerifiesOAuthOrServiceAccount() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("crawlbar-gog-status-\(UUID().uuidString)", isDirectory: true)
@@ -46,15 +85,8 @@ extension CrawlBarSelfTest {
         """.utf8).write(to: serviceScriptURL)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: serviceScriptURL.path)
 
-        let serviceManifest = CrawlAppManifest(
-            id: BuiltInCrawlApps.gogcliID,
-            displayName: "Google",
-            description: "A Google crawler",
-            binary: .init(name: serviceScriptURL.path),
-            branding: .init(symbolName: "g.circle", accentColor: "#4285F4"),
-            paths: .init(),
-            commands: manifest.commands,
-            capabilities: [.status, .doctor])
+        var serviceManifest = manifest
+        serviceManifest.binary.name = serviceScriptURL.path
         let serviceInstallation = CrawlAppInstallation(manifest: serviceManifest, binaryPath: serviceScriptURL.path)
         let serviceStatus = CrawlStatusService().status(for: serviceInstallation, timeoutSeconds: 5)
         try Self.expect(serviceStatus.state == .current, "gog status service accepts service-account-only auth")
@@ -131,6 +163,8 @@ extension CrawlBarSelfTest {
             appID: BuiltInCrawlApps.discrawlID,
             state: .error,
             summary: "status failed")
+        try Self.expect(emptyRefreshed.applyingFailure(failure, previous: metadata) == merged, "failure uses richer prior metadata")
+        try Self.expect(emptyRefreshed.applyingFailure(nil, previous: metadata) == emptyRefreshed, "success keeps the latest status")
         let richest = CrawlAppStatus.richestMetadataStatus(emptyRefreshed, fallback: metadata)
         try Self.expect(richest == metadata, "previous rich metadata wins over empty refreshed status")
 

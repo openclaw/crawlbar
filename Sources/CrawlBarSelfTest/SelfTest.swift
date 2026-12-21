@@ -1,9 +1,6 @@
-import CrawlBarCore
-import Foundation
-
 @main
 enum CrawlBarSelfTest {
-    static func main() throws {
+    static func main() async throws {
         try Self.testNativeArchiveMappingAndBackupSelection()
         try Self.testNativeStatusFreshnessAndMissingState()
         try Self.testNativeRecursiveConfigExpansion()
@@ -37,6 +34,7 @@ enum CrawlBarSelfTest {
         try Self.testStatusMapperNormalizesBirdclawAuthStatus()
         try Self.testGogStatusServiceVerifiesOAuthOrServiceAccount()
         try Self.testActionFailuresPreserveStatusMetadata()
+        try await Self.testStatusRefreshBatches()
         try Self.testActionLogStoreReadsRecentResults()
         try Self.testActionLogStorePrunesOldLogs()
         try Self.testQueryActionResolverSkipsSQLForPlainText()
