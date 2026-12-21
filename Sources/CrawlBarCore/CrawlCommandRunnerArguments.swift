@@ -8,7 +8,7 @@ extension CrawlCommandRunner {
         extraArguments: [String])
         -> [String]
     {
-        if Self.wacliSearchNeedsJoinedQuery(installation: installation, action: action, extraArguments: extraArguments) {
+        if (action == "search" || action == "query"), installation.manifest.isWacli {
             return commandArguments + Self.wacliSearchArguments(extraArguments)
         }
 
@@ -208,41 +208,10 @@ extension CrawlCommandRunner {
             .lowercased()
     }
 
-    private static func wacliSearchNeedsJoinedQuery(
-        installation: CrawlAppInstallation,
-        action: String,
-        extraArguments: [String])
-        -> Bool
-    {
-        guard !extraArguments.isEmpty,
-              action == "search" || action == "query",
-              Self.isWacliInstallation(installation)
-        else { return false }
-        return true
-    }
-
-    private static func isWacliInstallation(_ installation: CrawlAppInstallation) -> Bool {
-        installation.id == BuiltInCrawlApps.wacliID
-            || installation.id.rawValue.hasPrefix("wacli-")
-            || installation.manifest.binary.name == "wacli"
-    }
-
-    private static func wacliSearchArguments(_ extraArguments: [String]) -> [String] {
-        var queryParts: [String] = []
-        var optionArguments: [String] = []
-        var reachedOptions = false
-        for argument in extraArguments {
-            if argument.hasPrefix("-") {
-                reachedOptions = true
-            }
-            if reachedOptions {
-                optionArguments.append(argument)
-            } else {
-                queryParts.append(argument)
-            }
-        }
-        guard queryParts.count > 1 else { return extraArguments }
-        return [queryParts.joined(separator: " ")] + optionArguments
+    private static func wacliSearchArguments(_ arguments: [String]) -> [String] {
+        let query = arguments.prefix { !$0.hasPrefix("-") }
+        guard query.count > 1 else { return arguments }
+        return [query.joined(separator: " ")] + arguments.dropFirst(query.count)
     }
 
     private static func gitcrawlQueryNeedsRepository(action: String, extraArguments: [String]) -> Bool {

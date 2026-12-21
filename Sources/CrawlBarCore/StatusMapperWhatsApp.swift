@@ -34,7 +34,6 @@ extension CrawlStatusMapper {
             state = .error
         } else {
             state = self.statusValue(["state", "status"], in: data)
-                ?? self.statusValue(["state", "status"], in: object)
                 ?? self.statusState(in: object, lastSyncAt: lastSyncAt, freshness: freshness, fallback: .current, staleAfterSeconds: staleAfterSeconds)
         }
         return CrawlAppStatus(
@@ -49,12 +48,6 @@ extension CrawlStatusMapper {
             freshness: freshness,
             warnings: self.wacliWarnings(in: data),
             errors: self.wacliErrors(in: object))
-    }
-
-    func isWacliManifest(_ manifest: CrawlAppManifest) -> Bool {
-        manifest.id == BuiltInCrawlApps.wacliID
-            || manifest.id.rawValue.hasPrefix("wacli-")
-            || manifest.binary.name == "wacli"
     }
 
     func wacliWarnings(in object: [String: Any]) -> [String] {

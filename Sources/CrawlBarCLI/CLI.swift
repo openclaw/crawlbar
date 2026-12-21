@@ -163,38 +163,12 @@ enum CrawlBarCLI {
         guard installation.binaryPath != nil else {
             throw CLIError.usage("\(installation.manifest.binary.name) is not on PATH")
         }
-        let result = try Self.runCommand(
-            installation: installation, action: action,
-            registry: registry, runner: runner, timeoutSeconds: 600)
-        _ = try? CrawlActionLogStore().save(result)
-        if json {
-            try CLIOutput.writeJSON(result)
-            if !result.succeeded {
-                Foundation.exit(Int32(result.exitCode))
-            }
-            return
-        }
-        print(result.stdout.nilIfBlank ?? result.stderr.nilIfBlank ?? "exit \(result.exitCode)")
-        if !result.succeeded {
-            Foundation.exit(Int32(result.exitCode))
-        }
-    }
-
-    static func runCommand(
-        installation: CrawlAppInstallation,
-        action: String,
-        registry: CrawlAppRegistry,
-        runner: CrawlCommandRunner,
-        extraArguments: [String] = [],
-        timeoutSeconds: TimeInterval)
-        throws -> CrawlCommandResult
-    {
-        try runner.run(
+        let result = try runner.run(
             installation: installation,
             configValues: registry.executionConfigValues(for: installation),
             action: action,
-            extraArguments: extraArguments,
-            timeoutSeconds: timeoutSeconds)
+            timeoutSeconds: 600)
+        try CLIOutput.writeAction(result, json: json)
     }
 
     private static func install(
@@ -211,18 +185,7 @@ enum CrawlBarCLI {
             throw CLIError.usage("\(installation.manifest.displayName) is coming soon")
         }
         let result = try installer.install(installation)
-        _ = try? CrawlActionLogStore().save(result)
-        if json {
-            try CLIOutput.writeJSON(result)
-            if !result.succeeded {
-                Foundation.exit(Int32(result.exitCode))
-            }
-            return
-        }
-        print(result.stdout.nilIfBlank ?? result.stderr.nilIfBlank ?? "installed \(installation.manifest.binary.name)")
-        if !result.succeeded {
-            Foundation.exit(Int32(result.exitCode))
-        }
+        try CLIOutput.writeAction(result, json: json, fallback: "installed \(installation.manifest.binary.name)")
     }
 
     private static func backup(

@@ -53,7 +53,7 @@ public struct CrawlStatusMapper: Sendable {
             case BuiltInCrawlApps.birdclawID:
                 status = self.birdclawStatus(object, result: result)
             default:
-                if self.isWacliManifest(manifest) {
+                if manifest.isWacli {
                     status = self.wacliStatus(object, result: result, staleAfterSeconds: staleAfterSeconds)
                 } else {
                     status = self.genericStatus(object, result: result, staleAfterSeconds: staleAfterSeconds)

@@ -4,10 +4,10 @@ import Foundation
 extension CrawlBarCLI {
     static func runDev(_ options: CLIOptions, registry: CrawlAppRegistry) throws {
         switch options.positionals.first {
-        case "register":
-            try Self.registerDevBinary(options, registry: registry)
-        case "unregister":
-            try Self.unregisterDevBinary(options, registry: registry)
+        case "register", "unregister":
+            let appID = try options.requiredAppID()
+            let binary = options.positionals.first == "register" ? try Self.requiredDevBinaryPath(options.binary) : nil
+            try Self.updateDevBinary(appID: appID, binaryPath: binary, registry: registry, json: options.json)
         case "list":
             try Self.listDevBinaries(options, registry: registry)
         case let command?:
@@ -15,49 +15,6 @@ extension CrawlBarCLI {
         case nil:
             throw CLIError.usage("dev requires register, unregister, or list")
         }
-    }
-
-    private static func registerDevBinary(_ options: CLIOptions, registry: CrawlAppRegistry) throws {
-        let appID = try options.requiredAppID()
-        let binary = try Self.requiredDevBinaryPath(options.binary)
-        let store = CrawlBarConfigStore()
-        var config = try store.loadOrCreateDefault()
-
-        guard try registry.installation(for: appID) != nil else {
-            throw CLIError.usage("unknown app: \(appID.rawValue)")
-        }
-
-        let index = Self.ensureAppConfig(appID: appID, in: &config)
-        config.apps[index].binaryPath = binary
-        config.apps[index].enabled = true
-        config.apps[index].showInMenuBar = true
-        try store.save(config)
-
-        try Self.printDevBinaryUpdate(
-            appID: appID,
-            binaryPath: binary,
-            registry: CrawlAppRegistry(),
-            json: options.json)
-    }
-
-    private static func unregisterDevBinary(_ options: CLIOptions, registry: CrawlAppRegistry) throws {
-        let appID = try options.requiredAppID()
-        let store = CrawlBarConfigStore()
-        var config = try store.loadOrCreateDefault()
-
-        guard try registry.installation(for: appID) != nil else {
-            throw CLIError.usage("unknown app: \(appID.rawValue)")
-        }
-
-        let index = Self.ensureAppConfig(appID: appID, in: &config)
-        config.apps[index].binaryPath = nil
-        try store.save(config)
-
-        try Self.printDevBinaryUpdate(
-            appID: appID,
-            binaryPath: nil,
-            registry: CrawlAppRegistry(),
-            json: options.json)
     }
 
     private static func listDevBinaries(_ options: CLIOptions, registry: CrawlAppRegistry) throws {
@@ -112,13 +69,26 @@ extension CrawlBarCLI {
         return config.apps.index(before: config.apps.endIndex)
     }
 
-    private static func printDevBinaryUpdate(
+    private static func updateDevBinary(
         appID: CrawlAppID,
         binaryPath: String?,
         registry: CrawlAppRegistry,
         json: Bool)
         throws
     {
+        let store = CrawlBarConfigStore()
+        var config = try store.loadOrCreateDefault()
+        guard try registry.installation(for: appID) != nil else {
+            throw CLIError.usage("unknown app: \(appID.rawValue)")
+        }
+        let index = Self.ensureAppConfig(appID: appID, in: &config)
+        config.apps[index].binaryPath = binaryPath
+        if binaryPath != nil {
+            config.apps[index].enabled = true
+            config.apps[index].showInMenuBar = true
+        }
+        try store.save(config)
+
         let installation = try registry.installation(for: appID)
         let output = CLIDevBinary(
             appID: appID.rawValue,
