@@ -77,7 +77,7 @@ public struct CrawlAppRegistry: Sendable {
         try self.installations(includeDisabled: false, includeSecrets: includeSecrets).filter { $0.binaryPath != nil }
     }
 
-    package func executionConfigValues(for installation: CrawlAppInstallation) -> [String: String] {
+    package func executionConfigValues(for installation: CrawlAppInstallation, runner: CrawlCommandRunner? = nil) -> [String: String] {
         // Keep credentials separate from installation metadata so UI and log identities stay secret-free.
         let appConfig = CrawlBarAppConfig(
             id: installation.id,
@@ -88,9 +88,30 @@ public struct CrawlAppRegistry: Sendable {
             appConfig,
             manifest: installation.manifest,
             includeSecrets: true)
-        return self.configStore
-            .appConfigWithSecrets(nativeConfig, manifest: installation.manifest)
-            .configValues
+        let manifest = installation.manifest
+        var values = self.configStore.appConfigWithSecrets(nativeConfig, manifest: manifest).configValues
+        guard let runner, manifest.executionKind(configValues: values) == .local else { return values }
+        let ids = manifest.nativePublicationOptionIDs
+        guard !ids.isEmpty,
+              let path = runner.nativePublicationConfigPath(for: installation, configValues: values)
+        else { return values }
+
+        // The registry may have hydrated the default file before the runner selected
+        // a different one. Only explicit CrawlBar overrides take priority in that case.
+        let needed: Set<String>
+        if path == self.nativeConfigStore.configPath(appConfig: appConfig, manifest: manifest) {
+            needed = ids.subtracting(values.keys)
+        } else {
+            guard let saved = try? self.configStore.loadUncached() else { return values }
+            let overrides = saved.appConfig(for: installation.id)?.configValues ?? [:]
+            needed = ids.subtracting(overrides.keys)
+        }
+        if !needed.isEmpty,
+           let selected = try? self.nativeConfigStore.publicationValues(path: path, manifest: manifest, optionIDs: needed)
+        {
+            for id in needed { values[id] = selected[id] }
+        }
+        return values
     }
 
     package func statusConfigValues(for installation: CrawlAppInstallation) -> [String: String] {
@@ -142,20 +163,21 @@ public struct CrawlAppRegistry: Sendable {
     {
         let manifest = installation.manifest
         guard manifest.executionKind(configValues: configValues) == .local else { return { true } }
-        let optionIDs = Set(manifest.configOptions.filter {
-            $0.kind != .secret && $0.configKey?.nilIfBlank != nil && $0.envVar?.nilIfBlank == nil
-        }.map(\.id))
+        let optionIDs = manifest.nativePublicationOptionIDs
         guard !optionIDs.isEmpty else { return { true } }
         // Freeze only the declared nonsecret values supplied to this execution, including retries.
         let expected = configValues.filter { optionIDs.contains($0.key) }
         let path = runner.nativePublicationConfigPath(for: installation, configValues: configValues)
         let nativeStore = self.nativeConfigStore
-        return {
+        let matches: @Sendable () -> Bool = {
             guard let path,
                   let current = try? nativeStore.publicationValues(path: path, manifest: manifest, optionIDs: optionIDs)
             else { return false }
             return current == expected
         }
+        // A refresh cannot grant permission by rewriting a conflicting destination.
+        guard matches() else { return { false } }
+        return matches
     }
 
     private func statusInstallation(_ installation: CrawlAppInstallation) -> CrawlAppInstallation {
@@ -172,5 +194,13 @@ public struct CrawlAppRegistry: Sendable {
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .lowercased()
         return accessPath == "birdclaw" ? "birdclaw" : manifest.binary.name
+    }
+}
+
+private extension CrawlAppManifest {
+    var nativePublicationOptionIDs: Set<String> {
+        Set(self.configOptions.filter {
+            $0.kind != .secret && $0.configKey?.nilIfBlank != nil && $0.envVar?.nilIfBlank == nil
+        }.map(\.id))
     }
 }

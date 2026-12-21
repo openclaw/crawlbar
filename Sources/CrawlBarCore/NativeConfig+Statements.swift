@@ -1,16 +1,15 @@
 import Foundation
 
 extension CrawlNativeConfigStore {
-    // Only statement starts can declare a table or a scalar key. Multiline values
-    // may contain identical text and must remain opaque to configuration edits.
-    static func statementIndices(in lines: [String]) -> [Int] {
-        var statements: [Int] = []
+    // Swift treats CRLF as a single Character. Keep ranges into the source so
+    // each edit spans the full assignment and preserves surrounding line endings.
+    static func statements(in source: String, insideTable: Bool = false) throws -> [Substring] {
+        var statements: [Substring] = []
         var multilineQuote: Unicode.Scalar?
-        var nesting = 0
-        for (lineIndex, line) in lines.enumerated() {
-            if multilineQuote == nil, nesting == 0 {
-                statements.append(lineIndex)
-            }
+        var closers: [Unicode.Scalar] = []
+        var start = source.startIndex
+        for line in source.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
+            if line.startIndex == source.endIndex { break }
             let characters = Array(line.unicodeScalars)
             var index = 0
             var quote: Unicode.Scalar?
@@ -42,6 +41,12 @@ extension CrawlNativeConfigStore {
                     index += 1
                     continue
                 }
+                if insideTable, closers.isEmpty, character == "," || character == "}" {
+                    let end = line.unicodeScalars.index(line.startIndex, offsetBy: index)
+                    statements.append(source[start..<end])
+                    if character == "}" { return statements }
+                    start = source.index(after: end)
+                }
                 if character == "#" { break }
                 if character == "\"" || character == "'" {
                     if isTriple {
@@ -54,24 +59,69 @@ extension CrawlNativeConfigStore {
                     continue
                 }
                 if character == "[" || character == "{" {
-                    nesting += 1
+                    closers.append(character == "[" ? "]" : "}")
                 } else if character == "]" || character == "}" {
-                    nesting = max(0, nesting - 1)
+                    guard closers.popLast() == character else { throw CocoaError(.fileReadCorruptFile) }
                 }
                 index += 1
             }
+            guard quote == nil else { throw CocoaError(.fileReadCorruptFile) }
+            if multilineQuote == nil, closers.isEmpty {
+                statements.append(source[start..<line.endIndex])
+                start = line.endIndex == source.endIndex ? source.endIndex : source.index(after: line.endIndex)
+            }
         }
+        // An unterminated statement has no safe end offset for replacement.
+        guard !insideTable, start == source.endIndex else { throw CocoaError(.fileReadCorruptFile) }
         return statements
     }
 
-    static func keyPathComponents(_ key: String) -> [String] {
-        var components: [String] = []
-        var part = ""
-        var quote: Character?
+    struct Assignment {
+        let path: [String]
+        let sectionDepth: Int
+        let source: Substring
+        let key: String
+        let rawValue: String
+
+        var isCollection: Bool { self.rawValue.hasPrefix("[") || self.rawValue.hasPrefix("{") }
+    }
+
+    static func assignments(in statements: [Substring], under parent: [String] = []) throws -> [Assignment] {
+        var section: [String]? = parent
+        return try statements.compactMap { statement in
+            if let header = Self.tableHeader(statement) {
+                section = header.isArray ? nil : Self.keyPathComponents(header.name)
+                return nil
+            }
+            let parts = Self.splitKey(statement, separator: "=", maxSplits: 1)
+            if parts[0].unicodeScalars.first == "#" || (parts.count == 1 && parts[0].isEmpty) { return nil }
+            guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty, parts[1].unicodeScalars.first != "#" else {
+                throw CocoaError(.fileReadCorruptFile)
+            }
+            guard let section else { return nil }
+            let key = parts[0]
+            return Assignment(
+                path: section + Self.keyPathComponents(key),
+                sectionDepth: section.count,
+                source: statement,
+                key: key,
+                rawValue: parts[1])
+        }
+    }
+
+    static func isMultiline(_ statement: Substring) -> Bool {
+        statement.contains { $0 == "\n" || $0 == "\r\n" }
+    }
+
+    static func keyPathTokens(_ key: String) -> [String] {
+        Self.splitKey(key[...], separator: ".", maxSplits: .max)
+    }
+
+    private static func splitKey(_ text: Substring, separator: Unicode.Scalar, maxSplits: Int) -> [String] {
+        var quote: Unicode.Scalar?
         var escaped = false
-        for character in key {
+        return text.unicodeScalars.split(maxSplits: maxSplits, omittingEmptySubsequences: false) { character in
             if let delimiter = quote {
-                part.append(character)
                 if escaped {
                     escaped = false
                 } else if delimiter == "\"", character == "\\" {
@@ -79,29 +129,20 @@ extension CrawlNativeConfigStore {
                 } else if character == delimiter {
                     quote = nil
                 }
-            } else if character == "." {
-                components.append(part.trimmingCharacters(in: .whitespaces))
-                part = ""
-            } else {
-                if character == "\"" || character == "'" { quote = character }
-                part.append(character)
+                return false
             }
-        }
-        components.append(part.trimmingCharacters(in: .whitespaces))
-        return components.map { value in
+            if character == "\"" || character == "'" { quote = character }
+            return character == separator
+        }.map { String($0).trimmingCharacters(in: .whitespaces) }
+    }
+
+    static func keyPathComponents(_ key: String) -> [String] {
+        Self.keyPathTokens(key).map { value in
             if value.hasPrefix("'"), value.hasSuffix("'"), value.count >= 2 {
                 return String(value.dropFirst().dropLast())
             }
             return Self.decodeTomlBasicString(value)
         }
-    }
-
-    static func persistedConfigValue(_ raw: String?, kind: CrawlAppManifest.ConfigOptionKind) -> String? {
-        guard let raw else { return nil }
-        if kind == .string {
-            return raw.isEmpty ? nil : raw
-        }
-        return raw.nilIfBlank
     }
 
     static func encodeTomlBasicString(_ value: String) -> String {

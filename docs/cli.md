@@ -70,7 +70,9 @@ crawlbar config set --app <id> --key <id> --value <value> [--json]
 
 The main configuration file is `~/.crawlbar/config.json`. External manifests live under `~/.crawlbar/apps`, and redacted action logs live under `~/.crawlbar/logs`.
 
-Discovered external crawlers can be configured immediately; `config set` creates their saved app entry when needed. Flags that take values reject a missing value or a following flag. Use `--value=--literal` (or the corresponding `--app=`, `--key=`, or `--binary=` form) when a value begins with `--`. An explicitly empty `--value` still clears a setting.
+`config set` creates a saved entry for a newly discovered crawler and edits only the specified native key. Flags that take values reject a missing value or a following flag. Use `--value=--literal` (or the corresponding `--app=`, `--key=`, or `--binary=` form) when a value begins with `--`. For a declared string setting, `--value '   '` saves the spaces. Use `--value ''` to clear the setting. Numeric options mapped to native configuration require a valid TOML number.
+
+Gitcrawl queries infer the repository from the top-level `db_path` or its adjacent status report. A portable store can supply `[portable_store].db_path` when the top-level key is absent. CrawlBar ignores unrelated tables, inline comments and examples inside multiline strings.
 
 Queries and actions resolve execution credentials separately from displayed installation metadata and redact those credentials from command output. Secret configuration values are hidden by default. Use `--reveal` only in a private terminal when the raw value is explicitly required.
 

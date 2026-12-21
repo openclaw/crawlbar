@@ -42,6 +42,31 @@ public extension CrawlAppManifest {
             self.configKey = configKey
         }
 
+        func validateNumber(_ raw: String?) throws {
+            guard self.kind == .number, let value = raw?.nilIfBlank else { return }
+            let decimal = /[+-]?(?:0|[1-9](?:_?[0-9])*)(?:\.[0-9](?:_?[0-9])*)?(?:[eE][+-]?[0-9](?:_?[0-9])*)?/
+            let digits = value.replacingOccurrences(of: "_", with: "")
+            if value.wholeMatch(of: decimal) != nil {
+                if digits.contains(where: { ".eE".contains($0) }) {
+                    if Double(digits)?.isFinite == true { return }
+                } else if Int64(digits) != nil {
+                    return
+                }
+            } else if value.wholeMatch(of: /[+-]?(?:inf|nan)/) != nil {
+                return
+            } else if value.wholeMatch(of: /0[xob][0-9a-fA-F](?:_?[0-9a-fA-F])*/) != nil {
+                let radix = value.hasPrefix("0x") ? 16 : (value.hasPrefix("0b") ? 2 : 8)
+                if Int64(digits.dropFirst(2), radix: radix) != nil { return }
+            }
+            throw CrawlBarConfigStoreError.encodeFailed("Expected a TOML number for \(self.id)")
+        }
+
+        package func persistedValue(_ raw: String?) -> String? {
+            guard let raw else { return nil }
+            if self.kind == .string { return raw.isEmpty ? nil : raw }
+            return raw.nilIfBlank
+        }
+
         private enum CodingKeys: String, CodingKey {
             case id
             case label

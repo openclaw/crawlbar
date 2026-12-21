@@ -122,14 +122,77 @@ extension CrawlBarSelfTest {
         }
         try Self.expect(outcome.failure == nil && outcome.results.map(\.action) == ["pull", "share"], "absent values keep the child runnable")
         try Self.expect(try fixture.marker("publish") == "child-default\n", "child default is not replaced by manifest default")
+        let initialMismatch = fixture.registry.nativePublicationGuard(for: fixture.installation, configValues: ["destination": "A"], runner: fixture.runner)
+        try Self.expect(!initialMismatch(), "saved A versus absent native is denied despite default A")
+        try Data("[share]\nrepo_path = \"A\"\n".utf8).write(to: fixture.nativeURL)
         let expectedA = fixture.registry.nativePublicationGuard(for: fixture.installation, configValues: ["destination": "A"], runner: fixture.runner)
-        try Self.expect(!expectedA(), "saved A versus absent native is denied despite default A")
-        try Data("[share]\nrepo_path = \"A\"\n".utf8).write(to: fixture.nativeURL)
         try Self.expect(!absent() && expectedA(), "absent/A differs and A/A matches")
+        try Data("[share]\r\nrepo_path = \"\"\"A\"\"\" # selected\r\n".utf8).write(to: fixture.nativeURL)
+        try Self.expect(!absent() && expectedA(), "a single-line triple-quoted destination compares by value")
+        var inline = fixture.installation
+        inline.manifest.configOptions.removeAll { $0.kind == .secret }
+        try Data("share = { repo_path = 'A' }\r\n".utf8).write(to: fixture.nativeURL)
+        let captured = fixture.registry.executionConfigValues(for: inline, runner: fixture.runner)
+        let permit = fixture.registry.nativePublicationGuard(for: inline, configValues: captured, runner: fixture.runner)
+        try Self.expect(captured["destination"] == "A" && permit(), "an unchanged inline destination can publish")
+        try Data("share = { repo_path = 'B' }\r\n".utf8).write(to: fixture.nativeURL)
+        try Self.expect(!permit(), "a changed inline destination stops publication")
+        let selectedURL = fixture.directory.appendingPathComponent("inline-selected.toml")
+        try Data("share = { repo_path = 'selected' }\n".utf8).write(to: selectedURL)
+        inline.configPathOverride = nil
+        try Data("[share]\nrepo_path = 'manifest-default'\n".utf8).write(to: fixture.nativeURL)
+        inline.configValues = ["destination": "manifest-default"]
+        let selectedRunner = CrawlCommandRunner(environment: ["NATIVE_PUBLICATION_CONFIG": selectedURL.path])
+        let selected = fixture.registry.executionConfigValues(for: inline, runner: selectedRunner)
+        let selectedPermit = fixture.registry.nativePublicationGuard(for: inline, configValues: selected, runner: selectedRunner)
+        try Self.expect(selected["destination"] == "selected" && selectedPermit(), "inline capture uses the child configuration path")
+        let emptyStore = CrawlBarConfigStore(fileURL: fixture.directory.appendingPathComponent("discovered.json"))
+        try emptyStore.save(CrawlBarConfig())
+        let discovered = CrawlAppRegistry(configStore: emptyStore)
+        let unsaved = discovered.executionConfigValues(for: inline, runner: selectedRunner)
+        try Self.expect(unsaved["destination"] == "selected", "a newly discovered crawler has no saved overrides")
+        let attempts = CrawlActionCoordinator()
+        let now = Date()
+        let failed = try attempts.run(
+            installation: inline, config: fixture.app, configValues: selected, action: "pull", now: now, scheduledInterval: 900)
+        { action in
+            Self.actionFixtureResult(inline.id, action: action, exitCode: action == "share" ? 7 : 0)
+        }
+        try Self.expect(failed.results.map(\.exitCode) == [0, 7], "first publication fails after successful refresh")
+        try Data("share = { repo_path = 'different' }\n".utf8).write(to: selectedURL)
+        try Self.expect(!selectedPermit(), "an inherited inline destination is frozen before refresh")
+        let changed = fixture.registry.executionConfigValues(for: inline, runner: selectedRunner)
+        let retry = try attempts.run(
+            installation: inline, config: fixture.app, configValues: changed, action: "pull",
+            now: now.addingTimeInterval(900), scheduledInterval: 900)
+        { action in
+            Self.actionFixtureResult(inline.id, action: action, exitCode: 0)
+        }
+        try Self.expect(retry.results.map(\.action) == ["pull", "share"], "a new destination requires a fresh sync before sharing")
+
+        let override = try NativePublicationFixture(change: "unchanged", destination: "explicit")
+        defer { try? FileManager.default.removeItem(at: override.directory) }
+        var overridden = override.installation
+        overridden.configPathOverride = nil
+        overridden.manifest.configOptions.removeAll { $0.kind == .secret }
+        let retained = override.registry.executionConfigValues(for: overridden, runner: selectedRunner)
+        let retainedPermit = override.registry.nativePublicationGuard(for: overridden, configValues: retained, runner: selectedRunner)
+        try Self.expect(retained["destination"] == "explicit" && !retainedPermit(), "an inherited selector cannot displace an explicit override")
+        try Data("share = { repo_path = 'explicit' }\n".utf8).write(to: selectedURL)
+        try Self.expect(!retainedPermit(), "a conflicting destination cannot become authorized during refresh")
+        let multiline = Data("[share]\r\nrepo_path = \"\"\"A\r\nB\"\"\"\r\n".utf8)
+        try multiline.write(to: fixture.nativeURL)
+        try Self.expect(!absent() && !expectedA(), "a multiline destination cannot authorize automatic publication")
+        let read = try fixture.nativeStore.read(path: fixture.nativeURL.path, manifest: fixture.manifest)
+        try Self.expect(read["destination"] == nil, "a partial multiline destination is never used as a scalar")
+        var saved = fixture.app
+        saved.configValues["destination"] = "A"
+        try fixture.nativeStore.write(appConfig: saved, manifest: fixture.manifest)
+        try Self.expect(try Data(contentsOf: fixture.nativeURL) == multiline, "a saved override cannot replace a multiline destination")
         try FileManager.default.removeItem(at: fixture.nativeURL)
-        let lazy = fixture.registry.nativePublicationGuard(for: fixture.installation, configValues: ["destination": "A"], runner: fixture.runner)
+        let initiallyMissing = fixture.registry.nativePublicationGuard(for: fixture.installation, configValues: ["destination": "A"], runner: fixture.runner)
         try Data("[share]\nrepo_path = \"A\"\n".utf8).write(to: fixture.nativeURL)
-        try Self.expect(lazy(), "factory reads only when its returned guard is invoked")
+        try Self.expect(!initiallyMissing(), "a config created during refresh cannot authorize publication")
         try FileManager.default.removeItem(at: fixture.nativeURL)
         try Self.expect(!absent() && !expectedA(), "missing selected config is not readable absence")
         try Data([0xff, 0xfe, 0xff]).write(to: fixture.nativeURL)

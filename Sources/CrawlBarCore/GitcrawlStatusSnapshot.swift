@@ -2,26 +2,14 @@ import Foundation
 
 public enum GitcrawlStatusSnapshot {
     public static func repository(for installation: CrawlAppInstallation) -> String? {
-        guard installation.id == BuiltInCrawlApps.gitcrawlID else { return nil }
-        if let databasePath = Self.configuredDatabasePath(for: installation),
-           let repository = Self.repository(fromDatabasePath: databasePath)
-        {
-            return repository
-        }
-        if let databasePath = Self.configuredDatabasePath(for: installation) {
-            return Self.adjacentReportURL(databasePath: databasePath).flatMap(Self.reportRepository)
-        }
-        if let databasePath = Self.defaultDatabasePath(for: installation),
-           let repository = Self.repository(fromDatabasePath: databasePath)
-        {
-            return repository
-        }
-        return Self.reportContext(for: installation)?.repository
+        guard let selection = try? Self.databaseSelection(for: installation) else { return nil }
+        return selection.path.flatMap(Self.repository(fromDatabasePath:))
+            ?? Self.reportContext(databasePath: selection.path, allowLatest: selection.allowLatest)?.repository
     }
 
     public static func status(for installation: CrawlAppInstallation) -> CrawlAppStatus? {
-        guard installation.id == BuiltInCrawlApps.gitcrawlID else { return nil }
-        guard let context = Self.reportContext(for: installation),
+        guard let selection = try? Self.databaseSelection(for: installation),
+              let context = Self.reportContext(databasePath: selection.path, allowLatest: selection.allowLatest),
               let data = try? Data(contentsOf: context.reportURL),
               let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
         else { return nil }
@@ -31,9 +19,10 @@ public enum GitcrawlStatusSnapshot {
         let clusters = portable?["clusters"] as? [String: Any]
         let repository = object["repository"] as? [String: Any]
         let latestUpdatedAt = Self.date(threads?["latestUpdatedAt"])
-        let totalThreads = Self.int(threads?["total"])
-        let openThreads = Self.int(threads?["open"])
-        let clusterGroups = Self.int(clusters?["groups"])
+        let mapper = CrawlStatusMapper()
+        let totalThreads = threads?["total"].flatMap(mapper.int)
+        let openThreads = threads?["open"].flatMap(mapper.int)
+        let clusterGroups = clusters?["groups"].flatMap(mapper.int)
 
         let counts = [
             totalThreads.map { CrawlCount(id: "threads", label: "Threads", value: $0) },
@@ -42,33 +31,16 @@ public enum GitcrawlStatusSnapshot {
             repository == nil ? nil : CrawlCount(id: "repositories", label: "Repositories", value: 1),
         ].compactMap { $0 }
 
-        let staleAfterSeconds = installation.staleAfterSeconds ?? 86_400
-        let state: CrawlAppState = latestUpdatedAt.map {
-            Date().timeIntervalSince($0) > TimeInterval(staleAfterSeconds) ? .stale : .current
-        } ?? .current
-        let freshness = latestUpdatedAt.map {
-            let ageSeconds = max(0, Int(Date().timeIntervalSince($0)))
-            return CrawlFreshness(
-                status: ageSeconds > staleAfterSeconds ? .stale : .current,
-                ageSeconds: ageSeconds,
-                staleAfterSeconds: staleAfterSeconds)
-        }
-
         let status = CrawlAppStatus(
             appID: installation.id,
-            state: state,
-            summary: Self.summary(counts: counts),
+            state: mapper.state(lastSyncAt: latestUpdatedAt, fallback: .current, staleAfterSeconds: installation.staleAfterSeconds),
+            summary: mapper.summary(from: counts, fallback: "Git Crawl status is current"),
             configPath: Self.configPath(for: installation)?.path,
             databasePath: context.databasePath,
             lastSyncAt: latestUpdatedAt,
             counts: counts,
-            freshness: freshness)
+            freshness: mapper.freshness(lastSyncAt: latestUpdatedAt, staleAfterSeconds: installation.staleAfterSeconds))
         return CrawlDatabaseInventory.enrich(status, manifest: installation.manifest)
-    }
-
-    private static func summary(counts: [CrawlCount]) -> String {
-        let visible = counts.prefix(2).map { "\($0.value) \($0.label.lowercased())" }
-        return visible.isEmpty ? "Git Crawl status is current" : visible.joined(separator: ", ")
     }
 
     private struct ReportContext {
@@ -77,16 +49,8 @@ public enum GitcrawlStatusSnapshot {
         var repository: String?
     }
 
-    private static func reportContext(for installation: CrawlAppInstallation) -> ReportContext? {
-        if let databasePath = Self.configuredDatabasePath(for: installation) {
-            guard let reportURL = Self.adjacentReportURL(databasePath: databasePath) else { return nil }
-            return ReportContext(
-                reportURL: reportURL,
-                databasePath: databasePath,
-                repository: Self.repository(fromDatabasePath: databasePath) ?? Self.reportRepository(reportURL))
-        }
-
-        if let databasePath = Self.defaultDatabasePath(for: installation),
+    private static func reportContext(databasePath: String?, allowLatest: Bool) -> ReportContext? {
+        if let databasePath,
            let reportURL = Self.adjacentReportURL(databasePath: databasePath)
         {
             return ReportContext(
@@ -95,6 +59,8 @@ public enum GitcrawlStatusSnapshot {
                 repository: Self.repository(fromDatabasePath: databasePath) ?? Self.reportRepository(reportURL))
         }
 
+        // Only an unconfigured crawler can use the newest report from another store.
+        guard allowLatest else { return nil }
         guard let reportURL = Self.latestStoreReportURL() else { return nil }
         let repository = Self.reportRepository(reportURL)
         return ReportContext(
@@ -133,15 +99,7 @@ public enum GitcrawlStatusSnapshot {
                 return databaseURL.path
             }
         }
-        let databaseURLs = (try? FileManager.default.contentsOfDirectory(
-            at: dataURL,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles])) ?? []
-        return databaseURLs
-            .filter { ["db", "sqlite", "sqlite3"].contains($0.pathExtension.lowercased()) }
-            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
-            .first?
-            .path
+        return CrawlDatabaseInventory.sqliteFiles(in: dataURL).first?.path
     }
 
     private static func adjacentReportURL(databasePath: String) -> URL? {
@@ -180,18 +138,20 @@ public enum GitcrawlStatusSnapshot {
         return "\(parts[0])/\(parts[1])"
     }
 
-    private static func configuredDatabasePath(for installation: CrawlAppInstallation) -> String? {
-        if let configURL = Self.configPath(for: installation),
-           let content = try? String(contentsOf: configURL, encoding: .utf8),
-           let parsed = Self.tomlString("db_path", in: content)
-        {
-            return PathExpander.expandHome(parsed)
+    private static func databaseSelection(for installation: CrawlAppInstallation) throws -> (path: String?, allowLatest: Bool)? {
+        guard installation.id == BuiltInCrawlApps.gitcrawlID else { return nil }
+        if let url = Self.configPath(for: installation), FileManager.default.fileExists(atPath: url.path) {
+            let source = try String(contentsOf: url, encoding: .utf8)
+            let statements = try CrawlNativeConfigStore.statements(in: source)
+            for key in [["db_path"], ["portable_store", "db_path"]] {
+                let values = try CrawlNativeConfigStore.readValues(
+                    in: statements, optionIDsByConfigKey: [key: "db_path"], requiredScalars: ["db_path"])
+                if let path = values["db_path"]?.nilIfBlank {
+                    return (PathExpander.expandHome(path), false)
+                }
+            }
         }
-        return nil
-    }
-
-    private static func defaultDatabasePath(for installation: CrawlAppInstallation) -> String? {
-        return installation.manifest.paths.defaultDatabase.map { PathExpander.expandHome($0) }
+        return (installation.manifest.paths.defaultDatabase.map { PathExpander.expandHome($0) }, true)
     }
 
     private static func configPath(for installation: CrawlAppInstallation) -> URL? {
@@ -205,28 +165,6 @@ public enum GitcrawlStatusSnapshot {
         }
         guard let defaultConfig = installation.manifest.paths.defaultConfig else { return nil }
         return URL(fileURLWithPath: PathExpander.expandHome(defaultConfig))
-    }
-
-    private static func tomlString(_ key: String, in content: String) -> String? {
-        for line in content.split(separator: "\n") {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.hasPrefix("#") else { continue }
-            let pieces = trimmed.split(separator: "=", maxSplits: 1).map(String.init)
-            guard pieces.count == 2 else { continue }
-            guard pieces[0].trimmingCharacters(in: .whitespaces) == key else { continue }
-            return pieces[1]
-                .trimmingCharacters(in: .whitespaces)
-                .trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
-                .nilIfBlank
-        }
-        return nil
-    }
-
-    private static func int(_ value: Any?) -> Int? {
-        if let int = value as? Int { return int }
-        if let number = value as? NSNumber { return number.intValue }
-        if let string = value as? String { return Int(string) }
-        return nil
     }
 
     private static func date(_ value: Any?) -> Date? {

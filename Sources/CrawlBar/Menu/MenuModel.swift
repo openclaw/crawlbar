@@ -133,7 +133,7 @@ final class CrawlBarMenuModel: NSObject {
         for installation in dueInstallations {
             Task.detached {
                 let update = { () -> CrawlActionStatusUpdate? in
-                    let actionConfigValues = registry.executionConfigValues(for: installation)
+                    let actionConfigValues = registry.executionConfigValues(for: installation, runner: runner)
                     let nativePublicationGuard = registry.nativePublicationGuard(for: installation, configValues: actionConfigValues, runner: runner)
                     let statusConfigValues = registry.statusConfigValues(for: installation)
                     guard let config = configs[installation.id] else { return nil }

@@ -295,7 +295,7 @@ extension CrawlBarSelfTest {
         [granola]
         profile_path = '/tmp/granola-profile'
         preferred_source = 'private-api'
-        allow_desktop_cache = true # keep enabled
+        allow_desktop_cache = true #\#u{FE0F}\#u{20E3} keep enabled
 
         [note]
         quoted = "say \"hi\"" # trailing

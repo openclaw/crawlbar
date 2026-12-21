@@ -127,7 +127,7 @@ public enum CrawlDatabaseInventory {
         return URL(fileURLWithPath: PathExpander.expandHome("~/.config/gitcrawl/stores"), isDirectory: true)
     }
 
-    private static func sqliteFiles(in directory: URL) -> [URL] {
+    static func sqliteFiles(in directory: URL) -> [URL] {
         let urls = (try? FileManager.default.contentsOfDirectory(
             at: directory,
             includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],

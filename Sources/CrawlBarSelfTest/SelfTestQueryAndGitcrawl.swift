@@ -142,6 +142,37 @@ extension CrawlBarSelfTest {
             queryResult.stdout == "search --json openclaw/openclaw --query stale branches",
             "gitcrawl query infers repository and joins query text")
 
+        let banner = "note = \"\"\"sample\r\ndb_path = 'wrong__repo.sync.db'\r\n\"\"\"\r\n"
+        try Data((banner + "db_path = '\(databaseURL.path)' # selected\r\n").utf8).write(to: configURL)
+        try Self.expect(
+            GitcrawlStatusSnapshot.repository(for: installation) == "openclaw/openclaw",
+            "Gitcrawl ignores multiline examples and inline comments in CRLF configuration")
+
+        for quote in ["'''", "\"\"\""] {
+            try Data("db_path = \(quote)\(databaseURL.path)\(quote) # selected\r\n".utf8).write(to: configURL)
+            try Self.expect(
+                GitcrawlStatusSnapshot.repository(for: installation) == "openclaw/openclaw",
+                "single-line triple-quoted Gitcrawl paths exclude their delimiters")
+        }
+
+        let other = "[other]\r\ndb_path = 'unrelated__repo.sync.db'\r\n"
+        var fallback = installation
+        fallback.manifest.paths.defaultDatabase = databaseURL.path
+        try Data(other.utf8).write(to: configURL)
+        try Self.expect(GitcrawlStatusSnapshot.repository(for: fallback) == "openclaw/openclaw", "unrelated tables cannot select a repository")
+        for table in ["portable_store", "'portable_store'", "\"portable_store\""] {
+            try Data((other + "[\(table)]\r\n'db_path' = 'data/selected__portable.sync.db'\r\n").utf8).write(to: configURL)
+            try Self.expect(GitcrawlStatusSnapshot.repository(for: fallback) == "selected/portable", "portable store paths still select their repository")
+        }
+
+        let inline = "portable_store = { url = 'test, value', flags = [1, 2], db_path = 'data/selected__inline.sync.db' } # chosen"
+        try Data(inline.utf8).write(to: configURL)
+        try Self.expect(GitcrawlStatusSnapshot.repository(for: fallback) == "selected/inline", "an inline portable store can select the repository")
+
+        let primary = "db_path = 'one__primary.sync.db'\n[portable_store]\ndb_path = \"\"\"\nother__repo.sync.db\"\"\"\n"
+        try Data(primary.utf8).write(to: configURL)
+        try Self.expect(GitcrawlStatusSnapshot.repository(for: fallback) == "one/primary", "a usable top-level path takes priority over an opaque fallback")
+
         let storeURL = directory.appendingPathComponent("stores/generic-store", isDirectory: true)
         let genericConfigURL = directory.appendingPathComponent("gitcrawl-generic.toml")
         let genericDatabaseURL = storeURL.appendingPathComponent("data/gitcrawl.db")
@@ -224,5 +255,9 @@ extension CrawlBarSelfTest {
         try Self.expect(
             GitcrawlStatusSnapshot.status(for: missingReportInstallation) == nil,
             "gitcrawl status does not read unrelated global reports for explicit database configs")
+        try Data("db_path = 'data/selected__archive.sync.db'\r\nnote = [\r\n".utf8).write(to: missingReportConfigURL)
+        try Self.expect(
+            GitcrawlStatusSnapshot.repository(for: missingReportInstallation) == nil,
+            "an incomplete Gitcrawl config cannot select a different repository")
     }
 }

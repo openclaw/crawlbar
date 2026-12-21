@@ -50,6 +50,9 @@ def main():
             "config_options": [
                 {"id": "credential", "kind": "secret", "env_var": "FIXTURE_CREDENTIAL", "config_key": "auth.credential"},
                 {"id": "label", "config_key": "settings.label"},
+                {"id": "note", "config_key": "settings.note"},
+                {"id": "limit", "kind": "number", "config_key": "settings.limit"},
+                {"id": "profile", "config_key": 'settings."profile=work"'},
             ],
         }
         (manifests / "fixture.json").write_text(json.dumps(manifest))
@@ -145,6 +148,107 @@ def main():
         expect(empty.returncode == 0 and json.loads(empty.stdout)[0].get("value") is None, "cleared values are removed")
         expect(credential in native.read_text(), "editing nonsecret values preserves native credentials")
         expect(credential not in config_path.read_text(), "native credentials stay out of main configuration")
+
+        for eol, tail in [(b"\n", b"\n"), (b"\r\n", b"\r\n"), (b"\r\n", b"")]:
+            config_path.write_text(json.dumps(config))
+            prefix = b"[settings]" + eol
+            suffix = b"[other]" + (tail or b"\n") + b'label = "unchanged"' + tail
+            native.write_bytes(prefix + b'label = "original"' + eol + suffix)
+            initial = run("config", "get", "--app", "fixture", "--key", "label", "--json")
+            expect(initial.returncode == 0 and json.loads(initial.stdout)[0].get("value") == "original",
+                   f"read native label with {eol!r} endings")
+            for label in ("changed", " Sample Archive ", "   ", "", "restored", ""):
+                saved = run("config", "set", "--app", "fixture", "--key", "label", "--value", label)
+                setting = f'label = "{label}"'.encode() + eol if label else b""
+                expect(saved.returncode == 0 and native.read_bytes() == prefix + setting + suffix,
+                       f"editing {label!r} preserves unrelated tables with {eol!r} endings and {tail!r} tail")
+                loaded = run("config", "get", "--app", "fixture", "--key", "label", "--json")
+                expect(loaded.returncode == 0 and json.loads(loaded.stdout)[0].get("value") == (label or None),
+                       f"string {label!r} round-trips with {eol!r} line endings")
+
+        for eol in (b"\n", b"\r\n"):
+            config_path.write_text(json.dumps(config))
+            prefix = b"[settings]" + eol
+            note = eol.join([b'note = """first', b"[other]", b'label = "inside"', b'last"""', b""])
+            suffix = b'label = "old"' + eol + b"[other]" + eol
+            for key, value, expected in [
+                ("label", "new", note + b'label = "new"' + eol + b"[other]" + eol),
+                ("note", "short", b'note = "short"' + eol + suffix),
+                ("note", "", suffix),
+            ]:
+                native.write_bytes(prefix + note + suffix)
+                result = run("config", "set", "--app", "fixture", "--key", key, "--value", value)
+                expect(result.returncode == 0 and native.read_bytes() == prefix + expected,
+                       f"multiline statement stays whole when setting {key} to {value!r} with {eol!r}")
+
+        for original in [b"['settings']\r\n'label'", b'settings.label']:
+            config_path.write_text(json.dumps(config))
+            native.write_bytes(original + b' = "old"\r\n')
+            edited = run("config", "set", "--app", "fixture", "--key", "label", "--value", "new")
+            expect(edited.returncode == 0 and native.read_bytes() == original + b' = "new"\r\n',
+                   "quoted and dotted assignments are updated in place")
+
+        for collection in (b'["one # two", "three"]', b'{ label = "keep" }', b'[\r\n  "one",\r\n]\r\n'):
+            config_path.write_text(json.dumps(config))
+            original = b"[settings]\r\nnote = " + collection
+            native.write_bytes(original)
+            saved = run("config", "set", "--app", "fixture", "--key", "note", "--value", "changed")
+            expect(saved.returncode == 0 and native.read_bytes() == original, "scalar overrides preserve native collections")
+
+        for original in [b'settings = { label = "old" }\n', b'settings = ["keep"]\n', b'[settings.label]\nmode = "keep"\n']:
+            config_path.write_text(json.dumps(config))
+            native.write_bytes(original)
+            saved = run("config", "set", "--app", "fixture", "--key", "label", "--value", "new")
+            expect(saved.returncode == 0 and native.read_bytes() == original, "a scalar cannot redefine a table or collection")
+            value = run("config", "get", "--app", "fixture", "--key", "label", "--json")
+            expect(json.loads(value.stdout)[0]["value"] == "new", "the saved override is still readable")
+            cleared = run("config", "set", "--app", "fixture", "--key", "label", "--value", "")
+            value = run("config", "get", "--app", "fixture", "--key", "label", "--json")
+            expect(cleared.returncode == 0 and native.read_bytes() == original and json.loads(value.stdout)[0].get("value") is None,
+                   "clearing an override does not expose an inline member as an editable scalar")
+
+        config_path.write_text(json.dumps(config))
+        native.write_bytes(b'settings.mode = "old"\n')
+        saved = run("config", "set", "--app", "fixture", "--key", "label", "--value", "new")
+        expect(saved.returncode == 0 and native.read_bytes() == b'settings.mode = "old"\nsettings.label = "new"\n',
+               "a sibling of a dotted key does not redefine the parent table")
+
+        for opener, tail in [(b'"""', b""), (b"[", b""), (b"[", b"}"), (b"{", b"]")]:
+            config_path.write_text(json.dumps(config))
+            original = b"[settings]\r\nnote = " + opener + b'\r\n[other]\r\nlabel = "keep"\r\n' + tail
+            native.write_bytes(original)
+            for value in ("changed", ""):
+                result = run("config", "set", "--app", "fixture", "--key", "note", "--value", value)
+                expect(result.returncode != 0 and native.read_bytes() == original
+                       and json.loads(config_path.read_text()) == config,
+                       "incomplete or mismatched native assignments must not consume other settings or save an override")
+
+        config_path.write_text(json.dumps(config))
+        native.write_bytes(b'[settings]\n"profile=work" = "old"\n')
+        result = run("config", "set", "--app", "fixture", "--key", "profile", "--value", "updated")
+        expect(result.returncode == 0 and native.read_bytes() == b'[settings]\n"profile=work" = "updated"\n',
+               "an equals sign inside a quoted key is not a delimiter")
+
+        for empty in (b"", b" # incomplete"):
+            config_path.write_text(json.dumps(config))
+            original = b"[settings]\nlimit =" + empty + b"\n"
+            native.write_bytes(original)
+            result = run("config", "set", "--app", "fixture", "--key", "label", "--value", "new")
+            expect(result.returncode != 0 and native.read_bytes() == original and json.loads(config_path.read_text()) == config,
+                   "a missing right-hand side stops unrelated changes")
+
+        for invalid in ("[", "123\n[other]", "01", "1_", "3.", "9223372036854775808", "-9223372036854775809",
+                        "0x8000_0000_0000_0000", "0o1000000000000000000000", "0b1" + "0" * 63, "1e999"):
+            config_path.write_text(json.dumps(config))
+            original = b"[settings]\nlimit = 10\n"
+            native.write_bytes(original)
+            result = run("config", "set", "--app", "fixture", "--key", "limit", "--value", invalid)
+            expect(result.returncode != 0 and native.read_bytes() == original and json.loads(config_path.read_text()) == config,
+                   f"invalid numeric setting {invalid!r} does not modify either file")
+        for valid in ("0", "-3", "1_200", "0x2a", "1.5e-3", "-9223372036854775808", "0x7fff_ffff_ffff_ffff"):
+            result = run("config", "set", "--app", "fixture", "--key", "limit", "--value", valid)
+            expect(result.returncode == 0 and native.read_bytes() == f"[settings]\nlimit = {valid}\n".encode(),
+                   f"valid TOML number {valid!r} round-trips")
 
         for arguments in [
             ("status", "--app"),

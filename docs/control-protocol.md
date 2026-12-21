@@ -84,7 +84,8 @@ entry so a broken external manifest cannot crash the settings UI.
 
 Native TOML scalar options belong to their declared table. Reads and edits stop
 at the next table or array-of-tables header, including headers with trailing
-comments; unrelated array elements are preserved when a scalar is set or cleared.
+comments. Editing a scalar preserves unrelated array elements and the existing
+LF or CRLF line endings. Repeated edits do not append blank lines.
 Array elements and their child tables are excluded from native scalar reads
 and writes because scalar option IDs do not identify an array element. Saved
 CrawlBar overrides remain readable and editable independently; editing another
@@ -93,8 +94,15 @@ configuration.
 
 Single-line TOML basic and literal strings are decoded before editing, and
 inline comments are excluded from scalar values. String settings preserve
-whitespace and escape control characters when saved; an empty string clears
-the setting.
+whitespace and escape control characters when saved. An empty string clears
+the setting. Native arrays and inline tables stay outside the editable scalar
+settings. Clearing an override removes only the saved value for those keys.
+Read-only repository selection and publication checks can inspect inline members.
+Multiline strings are opaque to scalar reads. They survive
+unrelated edits. Explicitly replacing or clearing one with `config set` edits
+the whole assignment. Close an unterminated string or array in the native file
+before running `config set`. Automatic publication stops if a required native
+setting uses a multiline value.
 
 Secrets must never be emitted by `metadata --json`, and config reads should
 redact them unless an explicit reveal flag is provided. Longer term, crawler
@@ -118,6 +126,8 @@ CrawlBar also accepts its legacy array-only form and never shell-expands either.
   or a missing or malformed main configuration stops publication without
   recreating the configuration file. Unchanged settings still permit publication,
   including values supplied only by the crawler's native configuration.
+  Native destinations must match the selected file both before refresh and
+  before publication. A destination change invalidates a publication-only retry.
 - `remote-status` and `remote-archives` should be read-only wrappers around
   Cloudflare or equivalent remote archive status/listing commands.
 - `cloud-publish` may upload rows and compressed SQLite bundle parts to a
