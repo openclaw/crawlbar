@@ -62,13 +62,7 @@ public struct CrawlAppRegistry: Sendable {
     }
 
     public func installationsForStatus(includeDisabled: Bool = true) throws -> [CrawlAppInstallation] {
-        try self.installations(includeDisabled: includeDisabled, includeSecrets: false).map { installation in
-            guard installation.enabled,
-                  installation.binaryPath != nil,
-                  installation.manifest.needsSecretsForStatus
-            else { return installation }
-            return self.installationWithSecrets(installation)
-        }
+        try self.installations(includeDisabled: includeDisabled).map(self.statusInstallation)
     }
 
     public func installation(for id: CrawlAppID, includeSecrets: Bool = false) throws -> CrawlAppInstallation? {
@@ -76,12 +70,7 @@ public struct CrawlAppRegistry: Sendable {
     }
 
     public func installationForStatus(for id: CrawlAppID) throws -> CrawlAppInstallation? {
-        guard let installation = try self.installation(for: id, includeSecrets: false) else { return nil }
-        guard installation.enabled,
-              installation.binaryPath != nil,
-              installation.manifest.needsSecretsForStatus
-        else { return installation }
-        return self.installationWithSecrets(installation)
+        try self.installation(for: id).map(self.statusInstallation)
     }
 
     public func availableInstallations(includeSecrets: Bool = false) throws -> [CrawlAppInstallation] {
@@ -169,14 +158,10 @@ public struct CrawlAppRegistry: Sendable {
         }
     }
 
-    private func installationWithSecrets(_ installation: CrawlAppInstallation) -> CrawlAppInstallation {
-        return CrawlAppInstallation(
-            manifest: installation.manifest,
-            binaryPath: installation.binaryPath,
-            configPathOverride: installation.configPathOverride,
-            configValues: self.executionConfigValues(for: installation),
-            staleAfterSeconds: installation.staleAfterSeconds,
-            enabled: installation.enabled)
+    private func statusInstallation(_ installation: CrawlAppInstallation) -> CrawlAppInstallation {
+        var copy = installation
+        copy.configValues = self.statusConfigValues(for: installation)
+        return copy
     }
 
     private static func effectiveBinaryName(manifest: CrawlAppManifest, configValues: [String: String]) -> String {

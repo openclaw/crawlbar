@@ -54,6 +54,43 @@ public struct CrawlStatusService: Sendable {
         }
     }
 
+    package func refresh(
+        _ installations: [CrawlAppInstallation],
+        registry: CrawlAppRegistry,
+        receive: @MainActor @Sendable ([CrawlAppID: CrawlAppStatus]) -> Void)
+        async
+    {
+        var immediate: [CrawlAppID: CrawlAppStatus] = [:]
+        var pending: [CrawlAppInstallation] = []
+        for installation in installations {
+            guard !Task.isCancelled else { return }
+            if let status = self.immediateStatus(for: installation) {
+                immediate[status.appID] = status
+            } else {
+                pending.append(installation)
+            }
+        }
+        if !immediate.isEmpty {
+            await receive(immediate)
+        }
+        await withTaskGroup(of: CrawlAppStatus?.self) { group in
+            for installation in pending {
+                let added = group.addTaskUnlessCancelled {
+                    guard !Task.isCancelled else { return nil }
+                    return self.status(
+                        for: installation,
+                        configValues: registry.statusConfigValues(for: installation),
+                        timeoutSeconds: 5)
+                }
+                if !added { break }
+            }
+            for await status in group {
+                guard !Task.isCancelled else { break }
+                if let status { await receive([status.appID: status]) }
+            }
+        }
+    }
+
     public func immediateStatus(for installation: CrawlAppInstallation) -> CrawlAppStatus? {
         guard installation.manifest.availability == .available else {
             return CrawlAppStatus(appID: installation.id, state: .disabled, summary: "Coming soon")

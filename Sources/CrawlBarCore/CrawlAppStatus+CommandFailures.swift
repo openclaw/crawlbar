@@ -15,28 +15,13 @@ public extension CrawlAppStatus {
 
     func mergingActionFailure(_ failure: CrawlAppStatus) -> CrawlAppStatus {
         guard self.appID == failure.appID else { return failure }
-        return CrawlAppStatus(
-            schemaVersion: self.schemaVersion,
-            appID: self.appID,
-            generatedAt: failure.generatedAt,
-            state: failure.state,
-            summary: failure.summary,
-            configPath: self.configPath,
-            databasePath: self.databasePath,
-            databaseBytes: self.databaseBytes,
-            walBytes: self.walBytes,
-            lastSyncAt: self.lastSyncAt,
-            lastImportAt: self.lastImportAt,
-            lastExportAt: self.lastExportAt,
-            counts: self.counts,
-            databases: self.databases,
-            freshness: self.freshness,
-            share: self.share,
-            remote: self.remote,
-            sqliteObject: self.sqliteObject,
-            sqliteBundle: self.sqliteBundle,
-            warnings: Self.mergedMessages(failure.warnings, self.warnings),
-            errors: Self.mergedMessages(failure.errors, self.errors))
+        var merged = self
+        merged.generatedAt = failure.generatedAt
+        merged.state = failure.state
+        merged.summary = failure.summary
+        merged.warnings = Self.mergedMessages(failure.warnings, self.warnings)
+        merged.errors = Self.mergedMessages(failure.errors, self.errors)
+        return merged
     }
 
     static func commandFailure(
@@ -83,13 +68,7 @@ public extension CrawlAppStatus {
 
     private static func mergedMessages(_ primary: [String], _ secondary: [String]) -> [String] {
         var seen = Set<String>()
-        var messages: [String] = []
-        for message in primary + secondary {
-            guard !seen.contains(message) else { continue }
-            seen.insert(message)
-            messages.append(message)
-        }
-        return messages
+        return (primary + secondary).filter { seen.insert($0).inserted }
     }
 
     private static func summaryLooksLikeActionFailure(_ summary: String) -> Bool {
@@ -147,5 +126,13 @@ public extension CrawlAppStatus {
             || lowered.hasPrefix("[notion] request ")
             || lowered.hasPrefix("[discord] request ")
             || lowered.hasPrefix("[granola] request ")
+    }
+}
+
+package extension CrawlAppStatus {
+    func applyingFailure(_ failure: CrawlAppStatus?, previous: CrawlAppStatus?) -> CrawlAppStatus {
+        guard let failure else { return self }
+        let metadata = Self.richestMetadataStatus(self, fallback: previous) ?? self
+        return metadata.mergingActionFailure(failure)
     }
 }

@@ -23,36 +23,10 @@ extension CrawlBarSettingsModel {
                 self.installations = installationsByID
                 self.apps = Self.sortedAppConfigs(self.apps, installationsByID: installationsByID)
             }
-            let partitioned = Self.partitionStatuses(installations: statusInstallations, statusService: statusService)
-            if !partitioned.immediate.isEmpty {
-                await MainActor.run {
-                    guard self.refreshGeneration == generation else { return }
-                    for status in partitioned.immediate {
-                        self.statuses[status.appID] = status
-                    }
-                    CrawlBarStateBroadcast.statusesDidChange(Dictionary(uniqueKeysWithValues: partitioned.immediate.map { ($0.appID, $0) }))
-                }
-            }
-            await withTaskGroup(of: CrawlAppStatus.self) { group in
-                for installation in partitioned.commandInstallations {
-                    group.addTask {
-                        guard !Task.isCancelled else {
-                            return CrawlAppStatus(appID: installation.id, state: .unknown, summary: "Refresh cancelled")
-                        }
-                        return statusService.status(
-                            for: installation,
-                            configValues: registry.statusConfigValues(for: installation),
-                            timeoutSeconds: 5)
-                    }
-                }
-                for await status in group {
-                    if Task.isCancelled { break }
-                    await MainActor.run {
-                        guard self.refreshGeneration == generation else { return }
-                        self.statuses[status.appID] = status
-                        CrawlBarStateBroadcast.statusesDidChange([status.appID: status])
-                    }
-                }
+            await statusService.refresh(statusInstallations, registry: registry) { updates in
+                guard self.refreshGeneration == generation else { return }
+                self.statuses.merge(updates) { _, latest in latest }
+                CrawlBarStateBroadcast.statusesDidChange(updates)
             }
             await MainActor.run {
                 guard self.refreshGeneration == generation else { return }
@@ -106,7 +80,8 @@ extension CrawlBarSettingsModel {
                 CrawlBarLog.actions.error(
                     "\(action, privacy: .public) for \(appID.rawValue, privacy: .public) threw: \(error.localizedDescription, privacy: .public)")
                 message = error.localizedDescription
-                actionError = Self.actionFailureStatus(appID: appID, action: action, message: error.localizedDescription)
+                actionError = CrawlAppStatus.commandFailure(
+                    appID: appID, action: action, message: error.localizedDescription, fallback: "\(action) failed")
             }
             let refreshedStatus = statusService.status(
                 for: installation,
@@ -118,9 +93,7 @@ extension CrawlBarSettingsModel {
                     self.actionMessages[appID] = nil
                     return
                 }
-                let status = actionError.map {
-                    Self.actionFailureStatus($0, refreshedStatus: refreshedStatus, currentStatus: self.statuses[appID])
-                } ?? refreshedStatus
+                let status = refreshedStatus.applyingFailure(actionError, previous: self.statuses[appID])
                 self.statuses[appID] = status
                 CrawlBarStateBroadcast.statusesDidChange([appID: status])
                 self.actionMessages[appID] = message
@@ -147,32 +120,9 @@ extension CrawlBarSettingsModel {
         }
     }
 
-    func mergeStatuses(_ incoming: [CrawlAppID: CrawlAppStatus]) {
-        for (appID, status) in incoming {
-            self.statuses[appID] = status
-        }
-    }
-
     @objc func statusesDidChange(_ notification: Notification) {
-        guard let statuses = CrawlBarStateBroadcast.statuses(from: notification) else { return }
-        self.mergeStatuses(statuses)
-    }
-
-    nonisolated static func partitionStatuses(
-        installations: [CrawlAppInstallation],
-        statusService: CrawlStatusService)
-        -> (immediate: [CrawlAppStatus], commandInstallations: [CrawlAppInstallation])
-    {
-        var immediate: [CrawlAppStatus] = []
-        var commandInstallations: [CrawlAppInstallation] = []
-        for installation in installations {
-            if let status = statusService.immediateStatus(for: installation) {
-                immediate.append(status)
-            } else {
-                commandInstallations.append(installation)
-            }
-        }
-        return (immediate, commandInstallations)
+        guard let updates = CrawlBarStateBroadcast.statuses(from: notification) else { return }
+        self.statuses.merge(updates) { _, latest in latest }
     }
 
     nonisolated static func actionTitle(_ action: String) -> String {
@@ -198,25 +148,5 @@ extension CrawlBarSettingsModel {
         default:
             action
         }
-    }
-
-    nonisolated static func actionFailureStatus(appID: CrawlAppID, action: String, message: String) -> CrawlAppStatus {
-        CrawlAppStatus.commandFailure(
-            appID: appID,
-            action: action,
-            message: message,
-            fallback: "\(action) failed")
-    }
-
-    nonisolated static func actionFailureStatus(
-        _ failure: CrawlAppStatus,
-        refreshedStatus: CrawlAppStatus?,
-        currentStatus: CrawlAppStatus?)
-        -> CrawlAppStatus
-    {
-        guard let metadataStatus = CrawlAppStatus.richestMetadataStatus(refreshedStatus, fallback: currentStatus) else {
-            return failure
-        }
-        return metadataStatus.mergingActionFailure(failure)
     }
 }
