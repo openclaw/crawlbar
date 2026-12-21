@@ -1,5 +1,11 @@
 import Foundation
 
+extension CrawlAppManifest {
+    var isWacli: Bool {
+        self.id == BuiltInCrawlApps.wacliID || self.id.rawValue.hasPrefix("wacli-") || self.binary.name == "wacli"
+    }
+}
+
 public extension BuiltInCrawlApps {
     static let wacli = CrawlAppManifest(
         id: Self.wacliID,

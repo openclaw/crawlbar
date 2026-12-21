@@ -29,6 +29,7 @@ def main():
         crawler = home / "fixturecrawl"
         crawler.write_text(
             '#!/bin/sh\n'
+            'if [ "$1" = fail ]; then echo "fixture failed" >&2; exit 7; fi\n'
             'if [ "$1" = status ]; then\n'
             '  cat "${0%/*}/status.json"\n'
             '  exit 0\n'
@@ -44,7 +45,7 @@ def main():
         manifest = {
             "id": "fixture", "display_name": "Fixture", "binary": {"name": str(crawler)},
             "paths": {"default_config": str(native)},
-            "commands": {"status": ["status"], "doctor": ["doctor"], "query": ["query"]},
+            "commands": {"status": ["status"], "doctor": ["doctor"], "query": ["query"], "fail": ["fail"]},
             "capabilities": ["status", "doctor", "search"],
             "config_options": [
                 {"id": "credential", "kind": "secret", "env_var": "FIXTURE_CREDENTIAL", "config_key": "auth.credential"},
@@ -109,6 +110,25 @@ def main():
             expect("[REDACTED]" in json.loads(query.stdout)[0]["stdout"], "query preserves redacted command output")
         doctor = run("doctor", "--app", "fixture", "--json")
         expect(doctor.returncode == 0 and credential not in doctor.stdout, "ordinary actions retain credential handling")
+
+        failed = run("action", "fail", "--app", "fixture")
+        expect(failed.returncode == 7 and failed.stdout == "fixture failed\n", "action uses stderr when stdout is empty")
+        failure = run("action", "fail", "--app", "fixture", "--json")
+        expect(failure.returncode == 7 and json.loads(failure.stdout)["exitCode"] == 7,
+               "failed JSON actions print the result and return the child status")
+        listed = json.loads(run("logs", "--json").stdout)
+        expect(len(listed) == 3, "both failed actions and doctor write logs, queries do not")
+
+        registered = run("dev", "register", "--app", "fixture", "--binary", "/usr/bin/true", "--json")
+        expect(registered.returncode == 0 and json.loads(registered.stdout)["resolved_binary_path"] == "/usr/bin/true",
+               "registration resolves the newly saved path")
+        binaries = json.loads(run("dev", "list", "--json").stdout)
+        expect(binaries == [json.loads(registered.stdout)], "registered binary appears in the developer list")
+        removed = run("dev", "unregister", "--app", "fixture", "--json")
+        expect(removed.returncode == 0 and json.loads(removed.stdout)["resolved_binary_path"] == str(crawler),
+               "unregister restores the manifest binary")
+        expect(json.loads(run("dev", "list", "--json").stdout) == [], "unregister removes the override")
+        config_path.write_text(json.dumps(config))
 
         updated = run("config", "set", "--app", "fixture", "--key", "label", "--value", "changed")
         expect(updated.returncode == 0, "config set accepts discovered crawlers without a saved app row")

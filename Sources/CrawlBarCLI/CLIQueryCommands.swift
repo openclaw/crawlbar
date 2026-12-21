@@ -47,13 +47,11 @@ extension CrawlBarCLI {
                     finishedAt: Date())
             }
             do {
-                return try Self.runCommand(
+                return try runner.run(
                     installation: installation,
+                    configValues: registry.executionConfigValues(for: installation),
                     action: action,
-                    registry: registry,
-                    runner: runner,
-                    extraArguments: queryArguments,
-                    timeoutSeconds: 120)
+                    extraArguments: queryArguments)
             } catch {
                 return CrawlCommandResult(
                     appID: installation.id,
@@ -68,12 +66,10 @@ extension CrawlBarCLI {
 
         if options.json {
             try CLIOutput.writeJSON(results)
-        } else if results.count == 1, let result = results.first {
-            print(result.stdout.nilIfBlank ?? result.stderr.nilIfBlank ?? "exit \(result.exitCode)")
         } else {
             for result in results {
-                print("== \(result.appID.rawValue) ==")
-                print(result.stdout.nilIfBlank ?? result.stderr.nilIfBlank ?? "exit \(result.exitCode)")
+                if results.count > 1 { print("== \(result.appID.rawValue) ==") }
+                CLIOutput.printResult(result)
             }
         }
 

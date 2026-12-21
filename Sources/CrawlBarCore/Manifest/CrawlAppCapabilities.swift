@@ -18,16 +18,8 @@ public enum CrawlAppCapability: String, Codable, Equatable, Sendable, CaseIterab
 
 public enum CrawlQueryActionResolver {
     public static func action(for manifest: CrawlAppManifest, queryArguments: [String]) -> String? {
-        if Self.queryLooksLikeSQL(queryArguments) {
-            return ["query", "sql"].first { manifest.commands[$0] != nil }
-        }
-        if manifest.commands["search"] != nil {
-            return "search"
-        }
-        if manifest.commands["query"] != nil {
-            return "query"
-        }
-        return nil
+        let candidates = Self.queryLooksLikeSQL(queryArguments) ? ["query", "sql"] : ["search", "query"]
+        return candidates.first { manifest.commands[$0] != nil }
     }
 
     private static func queryLooksLikeSQL(_ arguments: [String]) -> Bool {
