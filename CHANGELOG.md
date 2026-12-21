@@ -2,12 +2,15 @@
 
 ## Unreleased
 
-- Development: use the small AWS Crabbox class and automatic root disk sizing for routine checks.
+## 0.7.0 - 2026-12-21
 
-- Preserve spaces in Settings and CLI string values, keep native TOML line endings intact, and reject invalid numeric edits or incomplete assignments.
-- Verify the selected native destination before refresh and again before automatic publication. A changed destination requires a fresh sync.
-- Keep Gitcrawl queries on the configured repository when TOML contains CRLF line endings, inline comments, or multiline examples.
+**Highlights:** See Notifdex archive counts and capture freshness, keep spaces in crawler settings, and prevent automatic publishing to a changed destination.
+
 - Show counts and capture freshness for Notifdex with the optional read-only example manifest. Thanks @qzyu999 (#60).
+- Verify the selected native destination before refresh and again before automatic publication. A changed destination requires a fresh sync.
+- Preserve spaces in Settings and CLI string values, keep native TOML line endings intact, and reject invalid numeric edits or incomplete assignments.
+- Keep Gitcrawl queries on the configured repository when TOML contains CRLF line endings, inline comments, or multiline examples.
+- Development: use the small AWS Crabbox class and automatic root disk sizing for routine checks.
 
 ## 0.6.1 - 2026-12-05
 
