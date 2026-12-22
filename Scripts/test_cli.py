@@ -34,7 +34,7 @@ def main():
             '  cat "${0%/*}/status.json"\n'
             '  exit 0\n'
             'fi\n'
-            'if [ "$1" = query ] && [ "$2" != needle ]; then exit 42; fi\n'
+            'if [ "$1" = query ] && [ "$2" != needle ] && [ "$2" != --help ]; then exit 42; fi\n'
             'if [ "$FIXTURE_CREDENTIAL" != "opaque-fixture-value" ]; then\n'
             '  echo "fixture credential missing" >&2\n'
             '  exit 41\n'
@@ -73,6 +73,47 @@ def main():
             for row in json.loads(metadata.stdout) if row["id"] != "fixture"
         ]
         config_path.write_text(json.dumps(config))
+
+        version_file = Path(__file__).resolve().parents[1] / "version.env"
+        version = next(line.split("=", 1)[1] for line in version_file.read_text().splitlines()
+                       if line.startswith("CRAWLBAR_VERSION="))
+        result = run("--version")
+        expect(result.returncode == 0 and result.stdout.strip() == version and not result.stderr,
+               "CLI version agrees with the package")
+        help_text = run("--help").stdout
+        for command in ("apps", "metadata", "status", "backup", "folder", "logs", "doctor", "refresh",
+                        "install", "action", "query", "config", "config init", "config path", "config validate",
+                        "config get", "config set", "dev", "dev list", "dev register", "dev unregister",
+                        "doctor --app fixture", "action doctor --app fixture",
+                        "config set --app fixture --key label --value changed"):
+            result = run(*command.split(), "--help")
+            expect(result.returncode == 0 and result.stdout == help_text and not result.stderr,
+                   "help should exit without executing " + command)
+        expect(json.loads(config_path.read_text()) == config and "changed" not in native.read_text(),
+               "help leaves the config unchanged")
+        for command, option in [
+            ("metadata", "--app"), ("status", "--app"), ("query", "--app"),
+            ("doctor", "--app"), ("refresh", "--app"), ("install", "--app"),
+            ("backup", "--app"), ("folder", "--app"), ("action doctor", "--app"),
+            ("config get", "--app"), ("config set --key label --value changed", "--app"),
+            ("config get --app fixture", "--key"), ("config set --app fixture --value changed", "--key"),
+            ("dev register --binary /bin/echo", "--app"), ("dev unregister", "--app"),
+            ("dev register --app fixture", "--binary"),
+        ]:
+            for args in [(option,), (option, ""), (option, "  "), (option + "=",), (option + "=  ",)]:
+                result = run(*command.split(), *args)
+                expect(result.returncode != 0 and option in result.stderr and not result.stdout,
+                       f"{command} rejects {args!r} before execution")
+        for blank in ("", "  "):
+            result = run("query", "--app", "fixture", "--", blank)
+            expect(result.returncode != 0 and "query requires" in result.stderr, "blank query rejected")
+            result = run("action", blank, "--app", "fixture")
+            expect(result.returncode != 0 and "action requires" in result.stderr, "blank action rejected")
+        result = run("status", "--ap", "fixture", "--json")
+        expect(result.returncode != 0 and not result.stdout and "--ap" in result.stderr,
+               "a misspelled scope flag must not run status for every crawler")
+        result = run("query", "--app", "fixture", "--json", "--", "--help")
+        expect(result.returncode == 0 and "REDACTED" in result.stdout, "query forwards help after the separator")
 
         for timestamp in ["NaN", "Infinity", "-Infinity", "1e100", "-1e100", 1e100, -1e100]:
             status_path.write_text(json.dumps({
@@ -157,7 +198,7 @@ def main():
             initial = run("config", "get", "--app", "fixture", "--key", "label", "--json")
             expect(initial.returncode == 0 and json.loads(initial.stdout)[0].get("value") == "original",
                    f"read native label with {eol!r} endings")
-            for label in ("changed", " Sample Archive ", "   ", "", "restored", ""):
+            for label in ("changed", "-h", " Sample Archive ", "   ", "", "restored", ""):
                 saved = run("config", "set", "--app", "fixture", "--key", "label", "--value", label)
                 setting = f'label = "{label}"'.encode() + eol if label else b""
                 expect(saved.returncode == 0 and native.read_bytes() == prefix + setting + suffix,

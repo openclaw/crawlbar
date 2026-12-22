@@ -38,7 +38,7 @@ CrawlBar ships manifests for GitHub, Slack, Discord, Telegram, iMessage, Apple P
 
 Additional crawlers can install a manifest at `~/.crawlbar/apps/*.json` without changing CrawlBar. The [control protocol](docs/control-protocol.md) documents the manifest schema, status normalization, command contract, remote execution, and privacy rules.
 
-For [Notifdex](examples/manifests/notifdex.json), install the `notifdex` CLI and copy the example manifest to `~/.crawlbar/apps/notifdex.json`. Run `crawlbar status --app notifdex --json` to see observation, people, workspace and open follow-up counts. CrawlBar uses the last capture time for freshness. The example exposes metadata and status only.
+For [Notifdex](examples/manifests/notifdex.json), install the `notifdex` CLI and copy the example manifest to `~/.crawlbar/apps/notifdex.json`. Run `crawlbar status --app notifdex --json` to see observation, people, workspace and open follow-up counts. CrawlBar uses the last capture time for freshness. The example exposes metadata and status only. Copy the updated example again to enable the native icon and **Open Native App** when Notifdex.app is installed.
 
 ## Actions and remote crawlers
 

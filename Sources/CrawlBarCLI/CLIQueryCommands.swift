@@ -4,7 +4,7 @@ import Foundation
 extension CrawlBarCLI {
     static func query(registry: CrawlAppRegistry, runner: CrawlCommandRunner, options: CLIOptions) throws {
         let queryArguments = options.positionals
-        guard !queryArguments.isEmpty else {
+        guard queryArguments.contains(where: { $0.nilIfBlank != nil }) else {
             throw CLIError.usage("query requires text or SQL")
         }
 
