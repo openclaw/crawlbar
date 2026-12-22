@@ -95,6 +95,20 @@ output. Do not include raw messages, contacts, phone numbers, message bodies,
 mail bodies, GPS coordinates, tokens, private endpoints, or account-specific
 content unless a maintainer explicitly asks for it and the task requires it.
 
+## Source comments
+
+Write first-party source without explanatory comments. Use clear names and control
+flow. Cover important invariants with tests.
+
+When removing source comments, preserve legal notices, shebangs, required type
+tags, compiler and tooling directives, and comments with a verified external
+consumer. Preserve documentation, runtime strings, docstrings and fixtures.
+Leave generated and vendored code intact. Remove trailing whitespace and redundant
+blank lines left by the removed comments.
+
+Keep the first-line Swift tools declaration in the package manifest. The manifest
+also declares the `crawlbar-selftest` executable. [Package manifest](Package.swift)
+
 ## Shared Maintainer Skills
 
 Before Crabbox work, read [shared skill installation](.agents/skills/AGENTS.md).
