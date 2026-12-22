@@ -2,7 +2,9 @@
 
 The packaged app installs its helper as `crawlbar`. In a source checkout, use `swift run crawlbarctl` in place of `crawlbar`; the different SwiftPM name avoids a collision with the `CrawlBar` app binary on case-insensitive macOS filesystems.
 
-Run `crawlbar --help` for the authoritative command list provided by your installed version.
+Run `crawlbar --version` to print the version. Use `--help` or `-h` on any command before the `--` separator to print the command list without running it.
+
+Supply nonblank values for `--app`, `--key` and `--binary`. Omit `--app` to select all crawlers for metadata, status or queries. Omit `--key` to list all settings for one app. Blank queries and unknown long options are errors. Pass crawler-specific query arguments after `--` to forward them literally.
 
 ## Discovery and status
 

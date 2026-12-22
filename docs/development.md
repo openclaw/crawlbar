@@ -29,7 +29,7 @@ The packaging script asks SwiftPM for its binary output directory, so both nativ
 
 ## Official artifacts
 
-The packaged app bundle version comes from `version.env`. Release notes live in [CHANGELOG.md](../CHANGELOG.md).
+The packaged app bundle version comes from `version.env`. Keep `CrawlBarCLI.version` in `Sources/CrawlBarCLI/CLI.swift` in sync so standalone copies of the helper report the same version. The CLI contract tests check this. Release notes live in [CHANGELOG.md](../CHANGELOG.md).
 
 Maintainers publish with the **Publish release** workflow (`publish.yml`). Finalize
 the changelog (including a Highlights paragraph) and version on `main`, wait for CI,

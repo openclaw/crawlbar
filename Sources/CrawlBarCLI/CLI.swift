@@ -3,6 +3,8 @@ import Foundation
 
 @main
 enum CrawlBarCLI {
+    private static let version = "0.7.1"
+
     static func main() {
         do {
             try Self.run(Array(CommandLine.arguments.dropFirst()))
@@ -13,8 +15,16 @@ enum CrawlBarCLI {
     }
 
     private static func run(_ arguments: [String]) throws {
-        guard let command = arguments.first else {
+        let wantsHelp = arguments.prefix { $0 != "--" }.indices.contains { index in
+            arguments[index] == "--help" ||
+                (arguments[index] == "-h" && (index == 0 || arguments[index - 1] != "--value"))
+        }
+        guard let command = arguments.first, command != "help", !wantsHelp else {
             Self.printHelp()
+            return
+        }
+        if arguments == ["--version"] {
+            print(Self.version)
             return
         }
 
@@ -48,7 +58,7 @@ enum CrawlBarCLI {
         case "query":
             try Self.query(registry: registry, runner: runner, options: options)
         case "action":
-            guard let action = options.positionals.first else {
+            guard let action = options.positionals.first, action.nilIfBlank != nil else {
                 throw CLIError.usage("action requires an action id")
             }
             try Self.runAction(action, registry: registry, runner: runner, json: options.json, appID: options.requiredAppID())
@@ -56,8 +66,6 @@ enum CrawlBarCLI {
             try Self.runConfig(options, registry: registry)
         case "dev":
             try Self.runDev(options, registry: registry)
-        case "help", "--help", "-h":
-            Self.printHelp()
         default:
             throw CLIError.usage("unknown command: \(command)")
         }
@@ -241,6 +249,7 @@ enum CrawlBarCLI {
     private static func printHelp() {
         print("""
         crawlbar commands:
+          --version
           apps [--json]
           backup --app <id> [--json]
           folder --app <id> [--json]

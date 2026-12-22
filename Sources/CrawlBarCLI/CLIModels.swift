@@ -62,9 +62,11 @@ struct CLIOptions {
     init(_ arguments: ArraySlice<String>) throws {
         var iterator = arguments.makeIterator()
         func requiredValue(for option: String, attached: String?) throws -> String {
-            if let attached { return attached }
-            guard let value = iterator.next(), !value.hasPrefix("--") else {
+            guard let value = attached ?? iterator.next(), attached != nil || !value.hasPrefix("--") else {
                 throw CLIError.usage("\(option) requires a value; use \(option)=<value> for values starting with --")
+            }
+            guard option == "--value" || value.nilIfBlank != nil else {
+                throw CLIError.usage("\(option) requires a nonblank value")
             }
             return value
         }
@@ -91,6 +93,8 @@ struct CLIOptions {
                 while let value = iterator.next() {
                     self.positionals.append(value)
                 }
+            case let flag where flag.hasPrefix("--"):
+                throw CLIError.usage("unknown option: \(flag)")
             default:
                 self.positionals.append(argument)
             }

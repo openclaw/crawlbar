@@ -63,6 +63,8 @@ extension CrawlBarSelfTest {
             .deletingLastPathComponent()
             .appendingPathComponent("examples/manifests/notifdex.json")
         let manifest = try CrawlCoding.makeJSONDecoder().decode(CrawlAppManifest.self, from: Data(contentsOf: example))
+        try Self.expect(manifest.branding.bundleIdentifier == "com.notifdex.mac", "Notifdex identifies its native app")
+        try Self.expect(manifest.branding.symbolName == "bell.badge", "Notifdex retains its fallback icon")
         let mapper = CrawlStatusMapper()
         func snapshot(_ json: String, for app: CrawlAppManifest) -> CrawlAppStatus {
             let result = CrawlCommandResult(
