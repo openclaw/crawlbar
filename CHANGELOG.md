@@ -2,9 +2,12 @@
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-22
+
+**Highlights:** Open CLI help without triggering a refresh or install, check the installed version with `--version`, and open Notifdex from CrawlBar with the updated example manifest.
+
 - Show CLI help without executing a command, report the version with `--version`, and reject blank targets, blank queries and unknown long options.
 - Identify the native Notifdex app in the example manifest so CrawlBar can show its icon and offer Open Native App when installed. Thanks @qzyu999 (#69).
-
 - CI: wait seven days before Dependabot proposes routine GitHub Actions updates.
 
 ## 0.7.0 - 2026-12-21
