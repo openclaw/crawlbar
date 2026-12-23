@@ -3,7 +3,7 @@ import Foundation
 
 @main
 enum CrawlBarCLI {
-    private static let version = "0.8.0"
+    private static let version = "0.8.1"
 
     static func main() {
         do {
