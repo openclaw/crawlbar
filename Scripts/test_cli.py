@@ -88,6 +88,13 @@ def check_mailcrawl(binary, expect):
         configured = json.loads(run("status", "--app", "fixture-profile", "--json").stdout)[0]
         expect(any(count["value"] == 5 for count in configured["counts"]),
                "the configured external crawler returns its counts")
+        metadata["id"] = "fixture-remote"
+        metadata["execution"] = {"kind": "ssh"}
+        metadata["commands"]["status"] = ["status", "--json"]
+        (manifests / "fixture-remote.json").write_text(json.dumps(metadata))
+        remote = json.loads(run("status", "--app", "fixture-remote", "--json").stdout)[0]
+        expect(remote["state"] == "needs_config" and "remote_target" in remote["summary"]
+               and "crawlbar config set" in remote["summary"], "an undeclared SSH target points to the CLI")
 
 
 def main():
