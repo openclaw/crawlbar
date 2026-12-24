@@ -72,6 +72,22 @@ def check_mailcrawl(binary, expect):
         restored = json.loads(run("apps", "--json").stdout)
         expect(next(app for app in restored if app["id"] == "mailcrawl")["built_in"] is True,
                "removing the override restores the built-in")
+        metadata["id"] = "fixture-profile"
+        metadata["binary"]["name"] = str(fake)
+        metadata["commands"]["status"] = ["crawlbar", "status", "--account={config:profile}", "--json"]
+        metadata["config_options"] = []
+        (manifests / "fixture-profile.json").write_text(json.dumps(metadata))
+        before_calls = calls.read_bytes()
+        profile_status = json.loads(run("status", "--app", "fixture-profile", "--json").stdout)[0]
+        expect(profile_status["state"] == "needs_config" and
+               profile_status["summary"] == "Set profile using crawlbar config set",
+               "undeclared configuration points to the CLI")
+        expect(calls.read_bytes() == before_calls, "missing external configuration does not start the crawler")
+        expect(run("config", "set", "--app", "fixture-profile", "--key", "profile", "--value", "sample").returncode == 0,
+               "the CLI accepts the undeclared configuration")
+        configured = json.loads(run("status", "--app", "fixture-profile", "--json").stdout)[0]
+        expect(any(count["value"] == 5 for count in configured["counts"]),
+               "the configured external crawler returns its counts")
 
 
 def main():

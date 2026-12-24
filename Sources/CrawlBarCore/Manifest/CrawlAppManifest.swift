@@ -103,6 +103,10 @@ public struct CrawlAppManifest: Codable, Equatable, Sendable, Identifiable {
         }
     }
 
+    package func supportsScheduledRefresh(_ preferredAction: String?) -> Bool {
+        self.commands[preferredAction ?? "refresh"] != nil
+    }
+
     public func executionKind(configValues: [String: String]) -> CrawlAppManifest.ExecutionKind {
         guard let execution else { return .local }
         guard let modeOptionID = execution.kindConfigID?.nilIfBlank else {

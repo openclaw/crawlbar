@@ -12,6 +12,11 @@ public struct CrawlAppInstallation: Codable, Equatable, Sendable, Identifiable {
         self.manifest.id
     }
 
+    package func canRunScheduledRefresh(config: CrawlBarAppConfig) -> Bool {
+        config.enabled && config.autoRefreshEnabled && self.enabled && self.binaryPath != nil
+            && self.manifest.supportsScheduledRefresh(config.preferredRefreshAction)
+    }
+
     public init(
         manifest: CrawlAppManifest,
         binaryPath: String? = nil,

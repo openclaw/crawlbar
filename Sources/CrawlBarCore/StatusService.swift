@@ -50,8 +50,10 @@ public struct CrawlStatusService: Sendable {
         } catch let CrawlCommandRunnerError.missingRequiredConfig(_, optionID) {
             let manifest = installation.manifest
             if manifest.executionKind(configValues: configValues) == .local {
-                let label = manifest.configOptions.first { $0.id == optionID }?.label ?? optionID
-                return CrawlAppStatus(appID: installation.id, state: .needsConfig, summary: "Set \(label) in Settings")
+                if let label = manifest.configOptions.first(where: { $0.id == optionID })?.label {
+                    return CrawlAppStatus(appID: installation.id, state: .needsConfig, summary: "Set \(label) in Settings")
+                }
+                return CrawlAppStatus(appID: installation.id, state: .needsConfig, summary: "Set \(optionID) using crawlbar config set")
             }
             return CrawlAppStatus(appID: installation.id, state: .needsConfig, summary: "Remote settings are incomplete")
         } catch {

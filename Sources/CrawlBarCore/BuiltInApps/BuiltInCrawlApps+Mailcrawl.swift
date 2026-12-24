@@ -4,7 +4,7 @@ public extension BuiltInCrawlApps {
     static let mailcrawl = CrawlAppManifest(
         id: Self.mailcrawlID,
         displayName: "MailCrawl",
-        description: "Local mail archive with read-only Gmail access",
+        description: "Local mail archive counts and last confirmed sync",
         binary: .init(name: "mailcrawl"),
         branding: .init(symbolName: "envelope", accentColor: "#2678CD"),
         paths: .init(),
