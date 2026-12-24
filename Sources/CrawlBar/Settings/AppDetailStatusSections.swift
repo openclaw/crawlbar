@@ -23,6 +23,7 @@ extension CrawlBarAppDetailView {
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
                 GridRow {
                     CrawlBarFact(label: "Current", value: self.status?.summary ?? self.statusFallback)
+                        .fixedSize(horizontal: false, vertical: true)
                     CrawlBarFact(label: "Last Sync", value: self.lastSyncSummary)
                 }
                 GridRow {
