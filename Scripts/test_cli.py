@@ -19,7 +19,7 @@ def check_mailcrawl(binary, expect):
         fake.write_text(
             "#!/bin/sh\n"
             "printf '%s\\n' \"$*\" >> \"${0%/*}/calls\"\n"
-            'if [ "$3" != "--account" ] || [ "$4" != "sample" ]; then exit 2; fi\n'
+            'if [ "$3" != "--account=sample" ]; then exit 2; fi\n'
             "echo '{\"schema_version\":\"crawlkit.control.v1\",\"app_id\":\"mailcrawl\","
             "\"state\":\"current\",\"summary\":\"5 messages\","
             "\"counts\":[{\"id\":\"messages\",\"label\":\"Messages\",\"value\":5}]}'\n"
@@ -44,19 +44,21 @@ def check_mailcrawl(binary, expect):
         expect(metadata["privacy"]["contains_private_messages"] and not metadata["privacy"]["exports_secrets"],
                "MailCrawl privacy metadata identifies private messages")
         before_status = config_path.read_bytes()
-        run("status", "--app", "mailcrawl", "--json")
-        expect(not calls.exists() or "--account" not in calls.read_text(), "an unset account cannot select an archive")
+        unset = json.loads(run("status", "--app", "mailcrawl", "--json").stdout)[0]
+        expect(unset["state"] == "needs_config" and "MailCrawl account" in unset["summary"],
+               "an unset account points to the account field in Settings")
+        expect(not calls.exists(), "an unset account does not start MailCrawl")
         expect(config_path.read_bytes() == before_status, "status does not change CrawlBar settings")
         updated = run("config", "set", "--app", "mailcrawl", "--key", "account", "--value", "sample")
         expect(updated.returncode == 0, "MailCrawl account can be selected in settings")
         status = run("status", "--app", "mailcrawl", "--json")
-        expect(status.returncode == 0 and json.loads(status.stdout)[0]["counts"][0]["value"] == 5,
+        expect(status.returncode == 0 and any(count["value"] == 5 for count in json.loads(status.stdout)[0]["counts"]),
                "selected account shows local message counts")
         doctor = run("doctor", "--app", "mailcrawl", "--json")
         expect(doctor.returncode == 0 and json.loads(doctor.stdout)["exitCode"] == 0,
                "doctor accepts the selected account")
         expect(calls.read_text().splitlines()[-2:] == [
-            "crawlbar status --account sample --json", "crawlbar doctor --account sample --json"],
+            "crawlbar status --account=sample --json", "crawlbar doctor --account=sample --json"],
             "status and doctor forward the selected account")
         (manifests / "mailcrawl.json").write_text(json.dumps(metadata))
         overridden = json.loads(run("apps", "--json").stdout)

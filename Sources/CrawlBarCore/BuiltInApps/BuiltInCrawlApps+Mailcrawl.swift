@@ -9,8 +9,8 @@ public extension BuiltInCrawlApps {
         branding: .init(symbolName: "envelope", accentColor: "#2678CD"),
         paths: .init(),
         commands: [
-            "status": ["crawlbar", "status", "--account", "{config:account}", "--json"],
-            "doctor": ["crawlbar", "doctor", "--account", "{config:account}", "--json"],
+            "status": ["crawlbar", "status", "--account={config:account}", "--json"],
+            "doctor": ["crawlbar", "doctor", "--account={config:account}", "--json"],
         ],
         capabilities: [.status, .doctor],
         statusRequiresSecrets: false,
