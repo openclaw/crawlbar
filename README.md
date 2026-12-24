@@ -34,7 +34,9 @@ The app appears in the menu bar. Open its menu to inspect crawler state, refresh
 
 ## Crawler discovery
 
-CrawlBar ships manifests for GitHub, Slack, Discord, Telegram, iMessage, Apple Photos, WeChat, Notion, Google, WhatsApp, X, and Granola crawler tools. Each manifest describes the executable, supported actions, configuration fields, paths, and privacy metadata; the UI only exposes capabilities that the manifest provides.
+CrawlBar ships manifests for GitHub, Slack, Discord, Telegram, iMessage, Apple Photos, WeChat, Notion, Google, WhatsApp, X, Granola, and MailCrawl. Each manifest describes the executable, supported actions, configuration fields, paths, and privacy metadata; the UI only exposes capabilities that the manifest provides.
+
+For [MailCrawl](https://github.com/TheAngryPit/mailcrawl) 0.2.1 or later, enter the local archive alias in the **MailCrawl account** field in Settings. To select an archive named `personal` from the CLI, run `crawlbar config set --app mailcrawl --key account --value personal`. Then run `crawlbar status --app mailcrawl --json` to see message and conversation counts and the last confirmed sync, when available. The built-in checks run offline. Existing MailCrawl manifests keep their own settings and actions.
 
 Additional crawlers can install a manifest at `~/.crawlbar/apps/*.json` without changing CrawlBar. The [control protocol](docs/control-protocol.md) documents the manifest schema, status normalization, command contract, remote execution, and privacy rules.
 
