@@ -10,6 +10,11 @@ A crawler can be built in or represented by a manifest JSON file under
 `~/.crawlbar/apps`. CrawlKit-based crawlers should expose the same payload
 through `metadata --json`.
 
+In `crawlbar apps --json`, `built_in` describes the selected manifest.
+An external file with the same app ID takes precedence and reports
+`built_in: false`, even when its contents match the bundled manifest.
+The field says nothing about whether the user customized the app's settings.
+
 ```json
 {
   "schema_version": "crawlkit.control.v1",

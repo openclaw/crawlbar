@@ -130,6 +130,21 @@ extension CrawlBarSelfTest {
         try Self.expect(objectManifest.branding.accentColor == "#6E6E73", "crawlkit optional branding uses a neutral fallback")
         try Self.expect(objectManifest.commands["query"] == ["--json", "sql"], "crawlkit query sample SQL is stripped")
         try Self.expect(objectManifest.commands["refresh"] == ["sync", "--json"], "crawlkit sync command aliases to refresh")
+        try Self.expect(!BuiltInCrawlApps.mailcrawl.supportsScheduledRefresh(nil), "read-only MailCrawl does not admit a scheduled refresh")
+        try Self.expect(objectManifest.supportsScheduledRefresh(nil), "external sync manifest admits the default scheduled refresh")
+        try Self.expect(!objectManifest.supportsScheduledRefresh("unavailable"), "an unavailable selected action is not scheduled")
+        try Self.expect(objectManifest.supportsScheduledRefresh("desktop-cache-import"), "an available selected action can be scheduled")
+        let persisted = CrawlBarAppConfig(id: BuiltInCrawlApps.mailcrawlID, autoRefreshEnabled: true)
+        let readOnly = CrawlAppInstallation(manifest: BuiltInCrawlApps.mailcrawl, binaryPath: "/bin/sh")
+        var capableManifest = objectManifest
+        capableManifest.id = BuiltInCrawlApps.mailcrawlID
+        let external = CrawlAppInstallation(manifest: capableManifest, binaryPath: "/bin/sh")
+        try Self.expect(!readOnly.canRunScheduledRefresh(config: persisted), "saved schedule does not run without a refresh command")
+        try Self.expect(external.canRunScheduledRefresh(config: persisted), "the same saved schedule runs with a capable external manifest")
+        var paused = persisted
+        paused.autoRefreshEnabled = false
+        try Self.expect(!external.canRunScheduledRefresh(config: paused), "a disabled schedule does not run")
+        try Self.expect(persisted.autoRefreshEnabled, "checking scheduling preserves the saved choice")
         try Self.expect(objectManifest.commands["desktop-cache-import"] == ["tap", "--json"], "crawlkit tap command aliases to desktop cache import")
         try Self.expect(objectManifest.capabilities.contains(.refresh), "crawlkit sync capability maps to refresh")
         try Self.expect(objectManifest.capabilities.contains(.search), "crawlkit SQL/query capability maps to search")

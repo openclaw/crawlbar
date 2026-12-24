@@ -72,7 +72,9 @@ enum CrawlBarCLI {
     }
 
     private static func printApps(registry: CrawlAppRegistry, json: Bool) throws {
-        let apps = try registry.installations(includeDisabled: true).map(CLIApp.init)
+        let apps = try registry.installationsWithSources(includeDisabled: true).map {
+            CLIApp($0.installation, builtIn: $0.builtIn)
+        }
         if json {
             try CLIOutput.writeJSON(apps)
             return
