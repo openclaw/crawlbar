@@ -47,8 +47,11 @@ public struct CrawlStatusService: Sendable {
                 appID: installation.id,
                 state: .unknown,
                 summary: "Status check is slow; run Doctor for a full check")
-        } catch CrawlCommandRunnerError.missingRequiredConfig {
-            return CrawlAppStatus(appID: installation.id, state: .needsConfig, summary: "Remote settings are incomplete")
+        } catch let CrawlCommandRunnerError.missingRequiredConfig(_, optionID) {
+            if let label = installation.manifest.configOptions.first(where: { $0.id == optionID })?.label {
+                return CrawlAppStatus(appID: installation.id, state: .needsConfig, summary: "Set \(label) in Settings")
+            }
+            return CrawlAppStatus(appID: installation.id, state: .needsConfig, summary: "Set \(optionID) using crawlbar config set")
         } catch {
             return CrawlAppStatus(appID: installation.id, state: .error, summary: error.localizedDescription, errors: [error.localizedDescription])
         }

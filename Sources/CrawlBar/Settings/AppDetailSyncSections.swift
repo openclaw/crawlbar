@@ -25,34 +25,38 @@ extension CrawlBarAppDetailView {
                     isOn: self.$app.showInMenuBar)
                     .disabled(!self.app.enabled)
                     .onChange(of: self.app.showInMenuBar) { self.save() }
-                CrawlBarSwitchRow(
-                    title: "Run on schedule",
-                    caption: "Refresh this crawler automatically in the background.",
-                    isOn: self.$app.autoRefreshEnabled)
-                    .disabled(!self.app.enabled)
-                    .onChange(of: self.app.autoRefreshEnabled) { self.save() }
-                CrawlBarSwitchRow(
-                    title: "Use default schedule",
-                    caption: "Follow the global interval from General settings.",
-                    isOn: self.usesGlobalRefreshBinding)
-                    .disabled(!self.app.enabled || !self.app.autoRefreshEnabled)
-            }
-            CrawlBarControlRow(
-                title: "Custom schedule",
-                caption: "Overrides the global interval for this crawler.")
-            {
-                Picker("Custom schedule", selection: self.refreshFrequencyBinding) {
-                    ForEach(RefreshFrequency.allCases, id: \.self) { frequency in
-                        Text(CrawlBarFrequencyLabel.text(for: frequency)).tag(frequency)
-                    }
+                if self.manifest?.supportsScheduledRefresh(self.app.preferredRefreshAction) == true {
+                    CrawlBarSwitchRow(
+                        title: "Run on schedule",
+                        caption: "Refresh this crawler automatically in the background.",
+                        isOn: self.$app.autoRefreshEnabled)
+                        .disabled(!self.app.enabled)
+                        .onChange(of: self.app.autoRefreshEnabled) { self.save() }
+                    CrawlBarSwitchRow(
+                        title: "Use default schedule",
+                        caption: "Follow the global interval from General settings.",
+                        isOn: self.usesGlobalRefreshBinding)
+                        .disabled(!self.app.enabled || !self.app.autoRefreshEnabled)
                 }
-                .labelsHidden()
-                .frame(width: 180)
             }
-            .disabled(!self.app.enabled || !self.app.autoRefreshEnabled || self.app.refreshFrequency == nil)
-            Text("Default schedule: \(CrawlBarFrequencyLabel.text(for: self.globalRefreshFrequency))")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            if self.manifest?.supportsScheduledRefresh(self.app.preferredRefreshAction) == true {
+                CrawlBarControlRow(
+                    title: "Custom schedule",
+                    caption: "Overrides the global interval for this crawler.")
+                {
+                    Picker("Custom schedule", selection: self.refreshFrequencyBinding) {
+                        ForEach(RefreshFrequency.allCases, id: \.self) { frequency in
+                            Text(CrawlBarFrequencyLabel.text(for: frequency)).tag(frequency)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 180)
+                }
+                .disabled(!self.app.enabled || !self.app.autoRefreshEnabled || self.app.refreshFrequency == nil)
+                Text("Default schedule: \(CrawlBarFrequencyLabel.text(for: self.globalRefreshFrequency))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             HStack(spacing: 8) {
                 if self.installation?.binaryPath == nil, self.manifest?.install != nil {
                     Button {

@@ -117,8 +117,7 @@ final class CrawlBarMenuModel: NSObject {
         self.reloadInstallations()
         let now = Date()
         let dueInstallations = self.installations.filter { installation in
-            guard let config = self.appConfigs[installation.id], config.enabled, config.autoRefreshEnabled else { return false }
-            guard installation.enabled, installation.binaryPath != nil else { return false }
+            guard let config = self.appConfigs[installation.id], installation.canRunScheduledRefresh(config: config) else { return false }
             guard let seconds = (config.refreshFrequency ?? self.refreshFrequency).seconds else { return false }
             return CrawlActionCoordinator.shared.isDue(installation.id, interval: seconds, now: now)
         }

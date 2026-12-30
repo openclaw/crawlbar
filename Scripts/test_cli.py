@@ -7,6 +7,96 @@ import sys
 import tempfile
 
 
+def check_mailcrawl(binary, expect):
+    with tempfile.TemporaryDirectory(prefix="crawlbar-mailcrawl-test-") as temporary:
+        home = Path(temporary)
+        manifests = home / "manifests"
+        manifests.mkdir()
+        config_path = home / ".crawlbar/config.json"
+        config_path.parent.mkdir()
+        fake = home / "mailcrawl"
+        calls = home / "calls"
+        fake.write_text(
+            "#!/bin/sh\n"
+            "printf '%s\\n' \"$*\" >> \"${0%/*}/calls\"\n"
+            'if [ "$3" != "--account=sample" ]; then exit 2; fi\n'
+            "echo '{\"schema_version\":\"crawlkit.control.v1\",\"app_id\":\"mailcrawl\","
+            "\"state\":\"current\",\"summary\":\"5 messages\","
+            "\"counts\":[{\"id\":\"messages\",\"label\":\"Messages\",\"value\":5}]}'\n"
+        )
+        fake.chmod(0o755)
+        config = {"version": 3, "manifest_directories": [str(manifests)], "apps": [
+            {"id": "mailcrawl", "binary_path": str(fake)},
+        ]}
+        config_path.write_text(json.dumps(config))
+        environment = {"PATH": "/usr/bin:/bin", "HOME": str(home), "CFFIXED_USER_HOME": str(home)}
+
+        def run(*arguments):
+            return subprocess.run([binary, *arguments], env=environment, capture_output=True, text=True, timeout=15)
+
+        if run("config", "path").stdout.strip() != str(config_path):
+            raise RuntimeError("CLI did not select the isolated configuration")
+        apps = json.loads(run("apps", "--json").stdout)
+        row = next(app for app in apps if app["id"] == "mailcrawl")
+        expect(row["built_in"] and row["available"], "MailCrawl is discovered as a built-in")
+        metadata = json.loads(run("metadata", "--app", "mailcrawl", "--json").stdout)[0]
+        expect(set(metadata["capabilities"]) == {"status", "doctor"}, "default capabilities are read-only")
+        expect(metadata["privacy"]["contains_private_messages"] and not metadata["privacy"]["exports_secrets"],
+               "MailCrawl privacy metadata identifies private messages")
+        before_status = config_path.read_bytes()
+        unset = json.loads(run("status", "--app", "mailcrawl", "--json").stdout)[0]
+        expect(unset["state"] == "needs_config" and "MailCrawl account" in unset["summary"],
+               "an unset account points to the account field in Settings")
+        expect(not calls.exists(), "an unset account does not start MailCrawl")
+        expect(config_path.read_bytes() == before_status, "status does not change CrawlBar settings")
+        updated = run("config", "set", "--app", "mailcrawl", "--key", "account", "--value", "sample")
+        expect(updated.returncode == 0, "MailCrawl account can be selected in settings")
+        status = run("status", "--app", "mailcrawl", "--json")
+        expect(status.returncode == 0 and any(count["value"] == 5 for count in json.loads(status.stdout)[0]["counts"]),
+               "selected account shows local message counts")
+        doctor = run("doctor", "--app", "mailcrawl", "--json")
+        expect(doctor.returncode == 0 and json.loads(doctor.stdout)["exitCode"] == 0,
+               "doctor accepts the selected account")
+        expect(calls.read_text().splitlines()[-2:] == [
+            "crawlbar status --account=sample --json", "crawlbar doctor --account=sample --json"],
+            "status and doctor forward the selected account")
+        (manifests / "mailcrawl.json").write_text(json.dumps(metadata))
+        overridden = json.loads(run("apps", "--json").stdout)
+        expect(next(app for app in overridden if app["id"] == "mailcrawl")["built_in"] is False,
+               "an identical external override is still external")
+        metadata["display_name"] = "Customized mail"
+        (manifests / "mailcrawl.json").write_text(json.dumps(metadata))
+        customized = json.loads(run("metadata", "--app", "mailcrawl", "--json").stdout)
+        expect(customized[0]["display_name"] == "Customized mail", "external manifests override the built-in")
+        (manifests / "mailcrawl.json").unlink()
+        restored = json.loads(run("apps", "--json").stdout)
+        expect(next(app for app in restored if app["id"] == "mailcrawl")["built_in"] is True,
+               "removing the override restores the built-in")
+        metadata["id"] = "fixture-profile"
+        metadata["binary"]["name"] = str(fake)
+        metadata["commands"]["status"] = ["crawlbar", "status", "--account={config:profile}", "--json"]
+        metadata["config_options"] = []
+        (manifests / "fixture-profile.json").write_text(json.dumps(metadata))
+        before_calls = calls.read_bytes()
+        profile_status = json.loads(run("status", "--app", "fixture-profile", "--json").stdout)[0]
+        expect(profile_status["state"] == "needs_config" and
+               profile_status["summary"] == "Set profile using crawlbar config set",
+               "undeclared configuration points to the CLI")
+        expect(calls.read_bytes() == before_calls, "missing external configuration does not start the crawler")
+        expect(run("config", "set", "--app", "fixture-profile", "--key", "profile", "--value", "sample").returncode == 0,
+               "the CLI accepts the undeclared configuration")
+        configured = json.loads(run("status", "--app", "fixture-profile", "--json").stdout)[0]
+        expect(any(count["value"] == 5 for count in configured["counts"]),
+               "the configured external crawler returns its counts")
+        metadata["id"] = "fixture-remote"
+        metadata["execution"] = {"kind": "ssh"}
+        metadata["commands"]["status"] = ["status", "--json"]
+        (manifests / "fixture-remote.json").write_text(json.dumps(metadata))
+        remote = json.loads(run("status", "--app", "fixture-remote", "--json").stdout)[0]
+        expect(remote["state"] == "needs_config" and "remote_target" in remote["summary"]
+               and "crawlbar config set" in remote["summary"], "an undeclared SSH target points to the CLI")
+
+
 def main():
     binary = str(Path(sys.argv[1]).resolve())
     failures = []
@@ -400,6 +490,7 @@ def main():
             expect(readback.returncode == 0 and json.loads(readback.stdout)[0].get("value") == "legacy",
                    "unrelated edits preserve the saved legacy override")
 
+    check_mailcrawl(binary, expect)
     for failure in failures:
         print("FAIL: " + failure, file=sys.stderr)
     if failures:

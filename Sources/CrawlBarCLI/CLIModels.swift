@@ -24,11 +24,13 @@ struct CLIApp: Encodable {
     var displayName: String
     var enabled: Bool
     var available: Bool
+    var builtIn: Bool
     var availability: CrawlAppManifest.Availability
     var binaryPath: String?
     var configPath: String?
 
-    init(_ installation: CrawlAppInstallation) {
+    init(_ installation: CrawlAppInstallation, builtIn: Bool) {
+        self.builtIn = builtIn
         self.id = installation.id.rawValue
         self.displayName = installation.manifest.displayName
         self.enabled = installation.enabled
@@ -43,6 +45,7 @@ struct CLIApp: Encodable {
         case displayName = "display_name"
         case enabled
         case available
+        case builtIn = "built_in"
         case availability
         case binaryPath = "binary_path"
         case configPath = "config_path"

@@ -23,12 +23,16 @@ public struct CrawlManifestCatalog: @unchecked Sendable {
         self.scanCache = scanCache
     }
 
-    public func manifests(config: CrawlBarConfig) -> [CrawlAppManifest] {
-        var manifestsByID = BuiltInCrawlApps.allByID
+    package func entries(config: CrawlBarConfig) -> [(manifest: CrawlAppManifest, builtIn: Bool)] {
+        var entries = BuiltInCrawlApps.allByID.mapValues { (manifest: $0, builtIn: true) }
         for manifest in self.externalManifestScan(directories: config.manifestDirectories).manifests {
-            manifestsByID[manifest.id] = manifest
+            entries[manifest.id] = (manifest, false)
         }
-        return manifestsByID.values.sorted { $0.id < $1.id }
+        return entries.values.sorted { $0.manifest.id < $1.manifest.id }
+    }
+
+    public func manifests(config: CrawlBarConfig) -> [CrawlAppManifest] {
+        self.entries(config: config).map(\.manifest)
     }
 
     public func manifest(for id: CrawlAppID, config: CrawlBarConfig) -> CrawlAppManifest? {

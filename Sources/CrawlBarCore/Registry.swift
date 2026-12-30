@@ -23,14 +23,21 @@ public struct CrawlAppRegistry: Sendable {
     }
 
     public func installations(includeDisabled: Bool = true, includeSecrets: Bool = false) throws -> [CrawlAppInstallation] {
+        try self.installationsWithSources(includeDisabled: includeDisabled, includeSecrets: includeSecrets).map(\.installation)
+    }
+
+    package func installationsWithSources(includeDisabled: Bool = true, includeSecrets: Bool = false)
+        throws -> [(installation: CrawlAppInstallation, builtIn: Bool)]
+    {
         let loadedConfig = try self.loadConfig()
         let manifests = Dictionary(uniqueKeysWithValues: self.catalog
-            .manifests(config: loadedConfig)
-            .map { ($0.id, $0) })
+            .entries(config: loadedConfig)
+            .map { ($0.manifest.id, $0) })
         let knownIDs = manifests.keys.sorted()
         let config = loadedConfig.normalized(knownIDs: knownIDs)
         return config.apps.compactMap { appConfig in
-            guard let manifest = manifests[appConfig.id] else { return nil }
+            guard let entry = manifests[appConfig.id] else { return nil }
+            let manifest = entry.manifest
             let nativeAppConfig = self.appConfigWithNativeValues(
                 appConfig,
                 manifest: manifest,
@@ -51,13 +58,14 @@ public struct CrawlAppRegistry: Sendable {
                 : nativeAppConfig
             let refreshFrequency = resolvedAppConfig.refreshFrequency ?? config.refreshFrequency
             let staleAfterSeconds = resolvedAppConfig.autoRefreshEnabled ? refreshFrequency.seconds.map(Int.init) : nil
-            return CrawlAppInstallation(
+            let installation = CrawlAppInstallation(
                 manifest: manifest,
                 binaryPath: resolvedBinary,
                 configPathOverride: resolvedAppConfig.configPath,
                 configValues: resolvedAppConfig.configValues,
                 staleAfterSeconds: staleAfterSeconds,
                 enabled: enabled)
+            return (installation, entry.builtIn)
         }
     }
 

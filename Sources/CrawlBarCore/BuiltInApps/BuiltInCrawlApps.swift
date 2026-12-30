@@ -12,6 +12,7 @@ public enum BuiltInCrawlApps {
     public static let gogcliID = CrawlAppID(rawValue: "gogcli")
     public static let wacliID = CrawlAppID(rawValue: "wacli")
     public static let birdclawID = CrawlAppID(rawValue: "birdclaw")
+    public static let mailcrawlID = CrawlAppID(rawValue: "mailcrawl")
     public static let graincrawlID = CrawlAppID(rawValue: "graincrawl")
 
     public static let all: [CrawlAppManifest] = [
@@ -27,6 +28,7 @@ public enum BuiltInCrawlApps {
         Self.wacli,
         Self.birdclaw,
         Self.graincrawl,
+        Self.mailcrawl,
     ]
 
     public static let allByID = Dictionary(uniqueKeysWithValues: Self.all.map { ($0.id, $0) })
